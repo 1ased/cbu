@@ -60,7 +60,7 @@
     "sass": "^1",
     "sass-loader": "^13",
     "shell-quote": "^1",
-    "shelljs": "0.8.5",
+    "shelljs": "0.10.0",
     "slugify": "^1",
     "source-code-pro": "^2",
     "source-map-loader": "^4",
