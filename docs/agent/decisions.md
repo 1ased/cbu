@@ -39,3 +39,11 @@ The personal repository checks Dependabot once a month and limits each ecosystem
 ## D10 — Supply a local CI version tag when the personal checkout has no tags
 
 Tabby's dependency-install and package scripts call `git describe --tags`. The personal repository may have no tag refs, so Linux and Windows jobs create a run-scoped local tag in the runner checkout. The tag is not pushed and does not change upstream release versioning.
+
+## D11 - Register sidebar panels through Tabby Core
+
+The application shell exposes a sidebar panel registry token. The built-in Agent contributes its panel and toolbar toggle through that API, keeping the shell independent of Agent-specific UI. Sidebar side and width are saved in Tabby's configuration.
+
+## D12 - Keep the Agent panel mounted while hidden or moved
+
+Closing the sidebar hides its panel without destroying it. Moving it from left to right changes layout order without remounting it. This preserves the bound terminal target and in-progress UI state.

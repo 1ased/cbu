@@ -46,6 +46,7 @@ const builtinModules = [
     'tabby-local',
     'tabby-settings',
     'tabby-terminal',
+    'tabby-agent',
 ]
 
 const originalRequire = (global as any).require

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-module-boundary-types */
-import { Component, Input, HostListener, HostBinding, ViewChildren, ViewChild } from '@angular/core'
+import { Component, Input, HostListener, HostBinding, ViewChildren, ViewChild, Inject, Optional } from '@angular/core'
 import { trigger, style, animate, transition, state } from '@angular/animations'
 import { NgbDropdown, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { CdkDragDrop } from '@angular/cdk/drag-drop'
@@ -16,7 +16,7 @@ import { BaseTabComponent } from './baseTab.component'
 import { SafeModeModalComponent } from './safeModeModal.component'
 import { TabBodyComponent } from './tabBody.component'
 import { SplitTabComponent } from './splitTab.component'
-import { AppService, Command, CommandLocation, FileTransfer, HostWindowService, PlatformService } from '../api'
+import { AppService, Command, CommandLocation, FileTransfer, HostWindowService, PlatformService, SidebarService, SidebarPanel, SIDEBAR_PANELS } from '../api'
 
 function makeTabAnimation (dimension: string, size: number) {
     return [
@@ -76,6 +76,9 @@ export class AppRootComponent {
     updatesAvailable = false
     activeTransfers: FileTransfer[] = []
     private logger: Logger
+    private sidebarResizeStartX = 0
+    private sidebarResizeStartWidth = 0
+    private sidebarResizing = false
 
     constructor (
         private hotkeys: HotkeysService,
@@ -89,6 +92,8 @@ export class AppRootComponent {
         log: LogService,
         ngbModal: NgbModal,
         _themes: ThemesService,
+        public sidebar: SidebarService,
+        @Optional() @Inject(SIDEBAR_PANELS) private sidebarPanels: SidebarPanel[]|null,
     ) {
         // document.querySelector('app-root')?.remove()
         this.logger = log.create('main')
@@ -194,6 +199,45 @@ export class AppRootComponent {
 
     hasVerticalTabs () {
         return this.config.store.appearance.tabsLocation === 'left' || this.config.store.appearance.tabsLocation === 'right'
+    }
+
+    get activeSidebarPanel (): SidebarPanel|null {
+        return this.sidebarPanels?.find(panel => panel.id === this.sidebar.activePanelId) ?? null
+    }
+
+    get sidebarWidth (): number {
+        const availableWidth = document.querySelector('.main.content')?.clientWidth ?? window.innerWidth
+        return Math.min(this.sidebar.width, Math.max(260, availableWidth - 360))
+    }
+
+    toggleSidebarSide (): void {
+        this.sidebar.side = this.sidebar.side === 'left' ? 'right' : 'left'
+    }
+
+    startSidebarResize (event: MouseEvent): void {
+        this.sidebarResizing = true
+        this.sidebarResizeStartX = event.clientX
+        this.sidebarResizeStartWidth = this.sidebarWidth
+        event.preventDefault()
+    }
+
+    @HostListener('document:mousemove', ['$event'])
+    onSidebarResize (event: MouseEvent): void {
+        if (!this.sidebarResizing) { return }
+        const delta = this.sidebar.side === 'left'
+            ? event.clientX - this.sidebarResizeStartX
+            : this.sidebarResizeStartX - event.clientX
+        const availableWidth = document.querySelector('.main.content')?.clientWidth ?? window.innerWidth
+        const maxWidth = Math.min(600, Math.max(260, availableWidth - 360))
+        this.sidebar.width = Math.min(Math.max(this.sidebarResizeStartWidth + delta, 260), maxWidth)
+    }
+
+    @HostListener('document:mouseup')
+    stopSidebarResize (): void {
+        if (this.sidebarResizing) {
+            this.sidebarResizing = false
+            this.config.save()
+        }
     }
 
     get targetTabSize (): any {

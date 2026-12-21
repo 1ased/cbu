@@ -1,0 +1,54 @@
+import { CommonModule } from '@angular/common'
+import { NgModule } from '@angular/core'
+import { FormsModule } from '@angular/forms'
+import { ConfigProvider, SIDEBAR_PANELS, SidebarService, ToolbarButtonProvider } from 'tabby-core'
+
+import { AgentSidebarComponent } from './sidebar.component'
+
+class AgentConfigProvider extends ConfigProvider {
+    defaults = {
+        agent: {
+            sidebar: {
+                side: 'right',
+                width: 380,
+            },
+        },
+    }
+}
+
+class AgentToolbarButtonProvider extends ToolbarButtonProvider {
+    constructor (private sidebar: SidebarService) {
+        super()
+    }
+
+    provide () {
+        return [{
+            title: 'Agent',
+            icon: '<i class="fas fa-robot"></i>',
+            weight: 10,
+            click: () => this.sidebar.toggle('tabby-agent'),
+        }]
+    }
+}
+
+@NgModule({
+    imports: [
+        CommonModule,
+        FormsModule,
+    ],
+    declarations: [AgentSidebarComponent],
+    providers: [
+        { provide: ConfigProvider, useClass: AgentConfigProvider, multi: true },
+        {
+            provide: SIDEBAR_PANELS,
+            useValue: {
+                id: 'tabby-agent',
+                title: 'Agent',
+                component: AgentSidebarComponent,
+            },
+            multi: true,
+        },
+        { provide: ToolbarButtonProvider, useClass: AgentToolbarButtonProvider, multi: true },
+    ],
+})
+export default class AgentModule { }

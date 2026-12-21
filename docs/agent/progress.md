@@ -4,10 +4,12 @@ Updated: 2026-12-21
 
 ## Current state
 
-- Source baseline: Tabby upstream checkout, branch `master`, starting commit `4f0654da`.
+- Source baseline: Tabby upstream checkout at `4f0654da`; current development branch is `agent/project-context`.
 - Plan and UX decisions are recorded in `plan.md`, `architecture.md`, and `decisions.md`.
-- No Agent implementation code has been started.
-- `1ased/cbu/main` is at commit `6d68bcf2`. Actions are enabled; unsigned development builds need no Secrets.
+- Phase 1 implementation is in the working tree: the built-in `tabby-agent` package, core sidebar mount, placement/resize persistence, and focused terminal-session binding are added. Compilation and packaging validation are pending.
+- The Agent panel identifies the currently focused terminal pane as a candidate. Binding captures that exact terminal component and session object; focus changes, sidebar hiding, and moving the panel do not retarget it. Session change or terminal destruction invalidates the binding. The host label is user-entered metadata.
+- Model conversation, command approval, and PTY execution are not implemented yet.
+- `1ased/cbu/main` is at commit `d2067ed4`. Actions are enabled; unsigned development builds need no Secrets.
 - The public push initially exposed Tabby's daily Dependabot configuration. It caused 171 workflow runs (159 Dependabot-related) and 53 auto-generated PRs. The personal configuration is now monthly with a one-PR limit per ecosystem; Dependabot build jobs are skipped. Twelve active/queued Dependabot runs were cancelled, and all 53 PRs were closed.
 - The first main build failed because the personal repo has no tags while Tabby's scripts call `git describe --tags`. The workflow now makes a run-scoped local tag for personal Linux/Windows jobs and skips upstream-only Docs deployment.
 - `Package-Build` run `50822038090` succeeded: Linux SSH tests, unit tests, typings, lint, Windows x64 build, unsigned packaging, and artifact upload all passed. Linux/macOS package jobs were skipped for `cbu`.
@@ -24,5 +26,12 @@ Updated: 2026-12-21
 
 ## Immediate next work
 
-1. Start Phase 1: build the formal sidebar mount, placement/resize settings, and focused-pane target binding.
-2. Keep the current-PTY adapter as its own milestone and verify it on the bastion menu before adding the model loop.
+1. Run the repository checks and Windows package workflow for the Phase 1 changes. The workstation has no installed project dependencies, so validation must use GitHub Actions.
+2. Review the packaged UI, then implement the current-PTY adapter as a separate milestone and verify it on the bastion menu before adding the model loop.
+
+## Local validation for the current change
+
+- `node --check scripts/vars.mjs`: passed.
+- JSON parsing for the new Agent package manifests: passed.
+- `git diff --check`: passed.
+- TypeScript, Angular template compilation, and Windows packaging: not run locally because `node_modules` and Yarn are not installed; run these in GitHub Actions.
