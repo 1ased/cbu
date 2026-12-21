@@ -2,6 +2,7 @@ name: Package-Build
 on: [push, pull_request, workflow_dispatch]
 jobs:
   Lint:
+    if: github.repository == 'Eugeny/tabby' || github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
 
     steps:

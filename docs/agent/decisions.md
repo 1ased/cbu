@@ -31,3 +31,7 @@ Full raw output stays in the terminal/local view. The model receives a bounded d
 ## D8 — GitHub Actions builds the Windows development package
 
 Use the repository workflow and GitHub-hosted runners. The personal repository gets Linux tests and Windows x64 packaging, without signing or Sentry credentials; the upstream `Eugeny/tabby` matrix remains intact.
+
+## D9 — Keep personal-repository dependency automation low-volume
+
+The personal repository checks Dependabot once a month and limits each ecosystem to one open update PR. Dependabot events skip the personal repository's build job, so routine version updates do not consume Windows or Linux runner time. The upstream repository keeps its existing schedule and CI behavior.

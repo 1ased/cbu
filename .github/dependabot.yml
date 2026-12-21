@@ -3,72 +3,72 @@ updates:
 - package-ecosystem: npm
   directory: "/"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/app"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-core"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-settings"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-terminal"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-local"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-community-color-schemes"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-electron"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-web"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-plugin-manager"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: npm
   directory: "/tabby-ssh"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1
 - package-ecosystem: github-actions
   directory: "/"
   schedule:
-    interval: daily
+    interval: monthly
     time: "04:00"
-  open-pull-requests-limit: 20
+  open-pull-requests-limit: 1

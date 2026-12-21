@@ -24,6 +24,6 @@ At the start of the next session, read the changed code and this checkpoint befo
 
 ## Build and validation
 
-The workstation is not expected to contain Tabby's development toolchain. The repository workflow runs Linux tests and builds the Windows x64 development package on GitHub-hosted runners. It skips upstream-only macOS, Linux package, signing, and Sentry-release work for this personal repository. No Actions secrets are required for unsigned development builds.
+The workstation is not expected to contain Tabby's development toolchain. The repository workflow runs Linux tests and builds the Windows x64 development package on GitHub-hosted runners. It skips upstream-only macOS, Linux package, signing, Sentry-release work, and Dependabot-triggered builds for this personal repository. Dependabot checks run monthly with at most one open update PR per ecosystem. No Actions secrets are required for unsigned development builds.
 
 Download the `Windows portable build (x64)` artifact from the successful Actions run for local product acceptance. Artifacts are retained for 7 days in this repository.
