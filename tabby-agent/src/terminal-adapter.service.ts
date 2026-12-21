@@ -22,8 +22,8 @@ const MAX_COMMAND_LENGTH = 4096
 
 @Injectable({ providedIn: 'root' })
 export class TerminalAdapterService {
-    private activeSessions = new WeakSet<object>()
-    private sessionsAwaitingReview = new WeakSet<object>()
+    private activeSessions = new WeakSet()
+    private sessionsAwaitingReview = new WeakSet()
 
     constructor (private target: AgentTargetService) { }
 
