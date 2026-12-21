@@ -33,7 +33,7 @@
     "compare-versions": "^5",
     "core-js": "^3",
     "cross-env": "7.0.3",
-    "css-loader": "^6",
+    "css-loader": "^7",
     "deep-equal": "2.0.5",
     "electron": "43",
     "electron-builder": "^26.16",
