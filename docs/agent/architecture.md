@@ -34,6 +34,14 @@ The terminal remains the source of truth for raw output. The adapter stores a bo
 
 Tabby's public terminal API exposes PTY input/output and session changes, but does not currently provide Zap-style command blocks with universally reliable command boundaries and exit codes. Phase 2 must establish which local shells and SSH sessions can provide prompt/completion evidence. When evidence is absent, report a snapshot or unknown result instead of claiming success. A shell that runs an interactive bastion menu may not expose the inner host identity; the user confirmation and the currently bound PTY remain the target scope.
 
+## Phase 2 adapter contract
+
+- The terminal exposes a monotonically increasing session generation. A binding captures the terminal object, session object, and generation; a later rebind, reconnect, close, or destruction makes it stale.
+- Screen observations come from the active xterm buffer and include the alternate screen. The frontend hard-caps snapshots at 80 lines and 12,000 characters.
+- The adapter accepts one approved command line, rejects control characters and multiline input, and caps commands at 4,096 characters. It writes to the bound terminal's existing PTY.
+- The adapter holds a per-session lock and watches the bound terminal's user input during observation. It never sends Ctrl+C on handoff.
+- Tabby does not yet provide reliable command completion for every shell and interactive bastion menu. An action therefore reports completion as `unknown`, blocks another action for that session, and requires explicit review before the task can continue. The adapter never retries the action.
+
 ## CI boundary
 
 GitHub Actions runs Linux checks and Windows x64 packaging. The personal repository skips upstream-only macOS/Linux package matrices, code signing, and Sentry uploads. Runtime model credentials are entered by the user in Tabby and are never Actions secrets.

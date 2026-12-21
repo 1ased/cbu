@@ -76,6 +76,11 @@ export abstract class Frontend {
     abstract clear (): void
     abstract visualBell (): void
 
+    /** Returns bounded plain text for the currently visible terminal buffer when supported. */
+    getBufferSnapshot (_maxLines?: number, _maxCharacters?: number): string {
+        throw new Error('Terminal buffer snapshots are not supported by this frontend')
+    }
+
     abstract scrollToTop (): void
     abstract scrollLines (amount: number): void
     abstract scrollPages (pages: number): void

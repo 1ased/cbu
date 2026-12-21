@@ -51,6 +51,8 @@ function isIMETextKey (event: KeyboardEvent): boolean {
 // How many times to recreate the WebGL renderer after a lost GPU context
 // before giving up and letting xterm fall back to its DOM renderer.
 const MAX_WEBGL_RECOVERY_ATTEMPTS = 3
+const MAX_AGENT_SNAPSHOT_LINES = 80
+const MAX_AGENT_SNAPSHOT_CHARACTERS = 12000
 
 class FlowControl {
     private blocked = false
@@ -847,6 +849,27 @@ export class XTermFrontend extends Frontend {
 
     isAlternateScreenActive (): boolean {
         return this.xterm.buffer.active.type === 'alternate'
+    }
+
+    getBufferSnapshot (maxLines = 80, maxCharacters = 12000): string {
+        const buffer = this.xterm.buffer.active
+        const requestedLines = Number.isFinite(maxLines) ? Math.floor(maxLines) : MAX_AGENT_SNAPSHOT_LINES
+        const requestedCharacters = Number.isFinite(maxCharacters) ? Math.floor(maxCharacters) : MAX_AGENT_SNAPSHOT_CHARACTERS
+        const lineLimit = Math.max(1, Math.min(requestedLines, MAX_AGENT_SNAPSHOT_LINES, this.xterm.rows))
+        let remainingCharacters = Math.max(1, Math.min(requestedCharacters, MAX_AGENT_SNAPSHOT_CHARACTERS))
+        const lines: string[] = []
+
+        for (let row = 0; row < lineLimit && remainingCharacters > 0; row++) {
+            const line = buffer.getLine(buffer.viewportY + row)?.translateToString(true) ?? ''
+            const boundedLine = line.slice(0, remainingCharacters)
+            lines.push(boundedLine)
+            remainingCharacters -= boundedLine.length
+            if (boundedLine.length < line.length) {
+                break
+            }
+        }
+
+        return lines.join('\n')
     }
 
     private setFontSize () {

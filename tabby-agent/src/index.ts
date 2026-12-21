@@ -53,3 +53,6 @@ class AgentToolbarButtonProvider extends ToolbarButtonProvider {
     ],
 })
 export default class AgentModule { }
+
+export { AgentTargetService } from './target.service'
+export { TerminalAdapterService, ApprovedTerminalStep, TerminalStepObservation } from './terminal-adapter.service'

@@ -2,6 +2,7 @@ import { Component } from '@angular/core'
 import { Subscription } from 'rxjs'
 import { AppService, BaseComponent, BaseTabComponent, SplitTabComponent } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
+import { AgentTargetService } from './target.service'
 
 @Component({
     selector: 'tabby-agent-sidebar',
@@ -16,7 +17,7 @@ import { BaseTerminalTabComponent } from 'tabby-terminal'
                 <ng-template #noTerminal>
                     <div class="agent-muted">Focus a terminal pane to choose a target.</div>
                 </ng-template>
-                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="!currentTerminal || !currentTerminal.session">Bind focused terminal</button>
+                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="!currentTerminal?.session?.open">Bind focused terminal</button>
 
                 <div class="agent-bound-target" *ngIf="boundTerminal">
                     <div class="agent-bound-row">
@@ -54,55 +55,46 @@ import { BaseTerminalTabComponent } from 'tabby-terminal'
 })
 export class AgentSidebarComponent extends BaseComponent {
     currentTerminal: BaseTerminalTabComponent<any>|null = null
-    boundTerminal: BaseTerminalTabComponent<any>|null = null
     hostLabel = ''
-    bindingValid = false
 
-    private bindingSession: unknown = null
-    private bindingSubscription = new Subscription()
     private focusSubscriptions = new Subscription()
 
-    constructor (private app: AppService) {
+    constructor (private app: AppService, private target: AgentTargetService) {
         super()
         this.subscribeUntilDestroyed(this.app.activeTabChange$, () => this.watchFocusedPane())
         this.subscribeUntilDestroyed(this.app.tabsChanged$, () => this.watchFocusedPane())
+        this.subscribeUntilDestroyed(this.target.binding$, binding => {
+            if (!binding) {
+                this.hostLabel = ''
+            }
+        })
         this.watchFocusedPane()
     }
 
     ngOnDestroy (): void {
-        this.bindingSubscription.unsubscribe()
         this.focusSubscriptions.unsubscribe()
         super.ngOnDestroy()
     }
 
+    get boundTerminal (): BaseTerminalTabComponent<any>|null {
+        return this.target.binding?.terminal ?? null
+    }
+
+    get bindingValid (): boolean {
+        return this.target.isValid()
+    }
+
     bindCurrentTerminal (): void {
-        const terminal = this.currentTerminal
-        if (!terminal?.session) {
+        if (!this.currentTerminal) {
             return
         }
-
-        this.bindingSubscription.unsubscribe()
-        this.bindingSubscription = new Subscription()
-        this.boundTerminal = terminal
-        this.bindingSession = terminal.session
-        this.bindingValid = true
-        this.hostLabel = ''
-
-        this.bindingSubscription.add(terminal.sessionChanged$.subscribe(() => {
-            this.bindingValid = false
-        }))
-        this.bindingSubscription.add(terminal.destroyed$.subscribe(() => {
-            this.bindingValid = false
-        }))
+        if (this.target.bind(this.currentTerminal)) {
+            this.hostLabel = ''
+        }
     }
 
     clearBinding (): void {
-        this.bindingSubscription.unsubscribe()
-        this.bindingSubscription = new Subscription()
-        this.boundTerminal = null
-        this.bindingSession = null
-        this.bindingValid = false
-        this.hostLabel = ''
+        this.target.clear()
     }
 
     private watchFocusedPane (): void {
@@ -116,9 +108,5 @@ export class AgentSidebarComponent extends BaseComponent {
             tab = split.getFocusedTab()
         }
         this.currentTerminal = tab instanceof BaseTerminalTabComponent ? tab : null
-
-        if (this.boundTerminal && this.boundTerminal.session !== this.bindingSession) {
-            this.bindingValid = false
-        }
     }
 }

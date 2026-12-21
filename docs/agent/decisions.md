@@ -47,3 +47,7 @@ The application shell exposes a sidebar panel registry token. The built-in Agent
 ## D12 - Keep the Agent panel mounted while hidden or moved
 
 Closing the sidebar hides its panel without destroying it. Moving it from left to right changes layout order without remounting it. This preserves the bound terminal target and in-progress UI state.
+
+## D13 - Treat each PTY action as unknown until reliable completion evidence exists
+
+The first PTY adapter writes a single approved line to the bound terminal session and observes the active screen for a bounded interval. Since Tabby has no reliable universal command boundary, the adapter does not infer success or replay an action. It blocks further actions until the user reviews the result.

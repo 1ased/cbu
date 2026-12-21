@@ -74,6 +74,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     ]
 
     session: BaseSession|null = null
+    private _sessionGeneration = 0
     savedState?: any
     savedStateIsLive = false
 
@@ -200,6 +201,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
     get frontendReady$ (): Observable<void> { return this.frontendReady }
 
     get sessionChanged$ (): Observable<BaseSession|null> { return this.sessionChanged }
+    get sessionGeneration (): number { return this._sessionGeneration }
 
     constructor (protected injector: Injector) {
         super(injector)
@@ -441,6 +443,14 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
         if (this.config.store.terminal.scrollOnInput && !data.equals(OSC_FOCUS_IN) && !data.equals(OSC_FOCUS_OUT)) {
             this.frontend?.scrollToBottom()
         }
+    }
+
+    /** Captures a bounded plain-text view of the active xterm buffer. */
+    getBufferSnapshot (maxLines = 80, maxCharacters = 12000): string {
+        if (!this.frontend) {
+            throw new Error('Terminal frontend not ready')
+        }
+        return this.frontend.getBufferSnapshot(maxLines, maxCharacters)
     }
 
     /**
@@ -749,6 +759,7 @@ export class BaseTerminalTabComponent<P extends BaseTerminalProfile> extends Bas
             this.detachSessionHandlers()
             this.session = null
         }
+        this._sessionGeneration++
         this.sessionChanged.next(session)
     }
 
