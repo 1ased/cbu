@@ -11,6 +11,8 @@ Updated: 2026-12-21
 - GitHub repository `1ased/cbu` is public and empty, has `main` as its default branch, has Actions enabled with all actions allowed, and the authenticated account has push permission.
 - No Actions Secrets are needed for unsigned development builds. Personal-repository jobs skip macOS/Linux package matrices, signing, and Sentry uploads; Windows portable and installer artifacts expire after 7 days.
 - YAML will receive its first full workflow validation on GitHub Actions; the local environment has no Actions-aware YAML linter installed.
+- Commit `e71b305a` was pushed to `1ased/cbu/main`; GitHub recognizes the workflows, but no Actions run appeared for the empty-repository bootstrap push.
+- A local commit adds `workflow_dispatch` to `Package-Build`. It is not on the remote: two Git HTTPS pushes ended with a connection reset, and the subsequent GitHub API request to create a tree object was rejected, so no further remote write was attempted.
 
 ## User-confirmed constraints
 
@@ -23,5 +25,5 @@ Updated: 2026-12-21
 
 ## Immediate next work
 
-1. Commit the project record and workflow changes, then push them as the first `main` commit in `1ased/cbu`.
-2. Inspect the Linux checks and Windows x64 packaging run; fix failures before starting Phase 1 UI work.
+1. Resume the remote update by pushing the local manual-dispatch commit to `1ased/cbu/main` through an authorized connection.
+2. Start or inspect `Package-Build`; fix workflow failures before starting Phase 1 UI work.
