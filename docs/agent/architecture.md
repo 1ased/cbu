@@ -1,0 +1,39 @@
+# Tabby Agent architecture
+
+## Responsibilities
+
+- **Sidebar UI:** conversation, model selection, target display, approval cards, compact observations, stop/handoff controls, and history.
+- **Target binding:** holds the exact `BaseTerminalTabComponent` plus the session object/generation captured at task start. It never resolves a target from the currently active tab after binding.
+- **Terminal interaction adapter:** the only Agent component allowed to write to a terminal. It serializes writes, tracks output and session lifecycle, captures bounded observations, and rejects stale target handles.
+- **Agent coordinator:** streams model responses, exposes the minimal `terminal_step` capability, enforces per-step approval, and feeds one bounded observation back to the model.
+- **Persistence:** stores conversation state and action IDs locally. It stores a user-confirmed host label as display metadata, not as proof of inner-host identity.
+
+## Target and execution flow
+
+1. On conversation creation, bind the focused Tabby terminal pane and current session generation.
+2. For a bastion workflow, the user signs in and chooses the inner machine in the terminal. The user confirms the target label in the sidebar; the Agent does not infer the menu choice from the outer SSH profile.
+3. The model proposes one command. The sidebar renders the target and exact command and waits for approval.
+4. After approval, the coordinator rechecks the terminal and session generation, acquires PTY input ownership, writes the command, and releases or retains ownership according to observed process state.
+5. The adapter returns a bounded output delta or screen snapshot. It reports a verified exit status only if shell integration supplies one.
+6. The coordinator sends that result to the model and repeats from step 3.
+
+## Session state
+
+`unbound → bound → awaiting_approval → submitting → observing → awaiting_approval | completed | running | unknown | cancelled`
+
+- Tab focus changes do not alter `bound`.
+- A session object change, tab close, or SSH reconnect invalidates the binding.
+- An uncertain write is `unknown`; it is never automatically repeated.
+- Only one Agent write may be active per PTY. Manual input ownership is visible and can be returned to the user.
+
+## Output and context
+
+The terminal remains the source of truth for raw output. The adapter stores a bounded local observation buffer and exposes a compact delta/snapshot to the sidebar and model. Screens with frequent redraws use the active xterm buffer, including the alternate buffer, rather than treating ANSI byte chunks as a readable transcript. Output is untrusted and secret redaction occurs before model submission. Context compaction preserves the user goal, confirmed target, approved actions, latest observations, and uncertain actions.
+
+## Execution limits to validate
+
+Tabby's public terminal API exposes PTY input/output and session changes, but does not currently provide Zap-style command blocks with universally reliable command boundaries and exit codes. Phase 2 must establish which local shells and SSH sessions can provide prompt/completion evidence. When evidence is absent, report a snapshot or unknown result instead of claiming success. A shell that runs an interactive bastion menu may not expose the inner host identity; the user confirmation and the currently bound PTY remain the target scope.
+
+## CI boundary
+
+GitHub Actions runs Linux checks and Windows x64 packaging. The personal repository skips upstream-only macOS/Linux package matrices, code signing, and Sentry uploads. Runtime model credentials are entered by the user in Tabby and are never Actions secrets.

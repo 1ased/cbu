@@ -1,0 +1,33 @@
+# Tabby Agent decisions
+
+## D1 — Conversation UI stays in a sidebar
+
+The Agent conversation, approval, and compact result view are separate from the terminal UI. The sidebar can move left/right and resize. Approved commands and raw shell output are visible in the bound terminal pane.
+
+## D2 — Use the bound PTY for manually selected bastion destinations
+
+When the user reaches an inner host through a bastion menu, command execution writes into that existing PTY. A standalone SSH `exec` channel cannot inherit a menu selection held only by the interactive shell. Direct exec can be a later optimized path for explicit Tabby SSH profiles.
+
+## D3 — Bind one terminal session per task
+
+New conversations bind the focused pane. The binding captures the terminal component and session generation. Tab switches do not retarget a running task; reconnects invalidate its binding.
+
+## D4 — Approve every first-release command
+
+The approval card shows the confirmed target and exact command. There is no auto-accept path in the first release. Tool outputs and shell screens never grant approval.
+
+## D5 — One composite terminal tool
+
+The model sees a single `terminal_step` capability. Tabby performs target validation, PTY input, bounded waiting, and result collection inside the coordinator, reducing repeated model/tool round trips.
+
+## D6 — Preserve uncertainty
+
+Output, process completion, verified exit code, cancellation, and unknown outcome are distinct states. An uncertain command is not replayed automatically.
+
+## D7 — Bound model context
+
+Full raw output stays in the terminal/local view. The model receives a bounded delta or snapshot, with older turns summarized after a measured threshold. Multi-tool catalogues and broad terminal discovery are outside the first release.
+
+## D8 — GitHub Actions builds the Windows development package
+
+Use the repository workflow and GitHub-hosted runners. The personal repository gets Linux tests and Windows x64 packaging, without signing or Sentry credentials; the upstream `Eugeny/tabby` matrix remains intact.
