@@ -56,43 +56,40 @@ export class AgentModelService {
             throw new Error('Configure the model endpoint, model name, and API key first')
         }
 
-        let response: Response
-        try {
-            response = await fetch(this.completionsURL(settings.endpoint), {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${settings.apiKey}`,
-                },
-                body: JSON.stringify({
-                    model: settings.model,
-                    messages,
-                    stream: true,
-                    tools: [{
-                        type: 'function',
-                        function: {
-                            name: 'terminal_step',
-                            description: 'Propose one single-line command for the currently bound terminal. Tabby will ask the user to approve it before sending it.',
-                            parameters: {
-                                type: 'object',
-                                properties: {
-                                    command: { type: 'string', description: 'Exactly one command line, without a newline.' },
-                                },
-                                required: ['command'],
-                                additionalProperties: false,
+        const response = await fetch(this.completionsURL(settings.endpoint), {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${settings.apiKey}`,
+            },
+            body: JSON.stringify({
+                model: settings.model,
+                messages,
+                stream: true,
+                tools: [{
+                    type: 'function',
+                    'function': {
+                        name: 'terminal_step',
+                        description: 'Propose one single-line command for the currently bound terminal. Tabby will ask the user to approve it before sending it.',
+                        parameters: {
+                            type: 'object',
+                            properties: {
+                                command: { type: 'string', description: 'Exactly one command line, without a newline.' },
                             },
+                            required: ['command'],
+                            additionalProperties: false,
                         },
-                    }],
-                    tool_choice: 'auto',
-                }),
-                signal,
-            })
-        } catch (_error) {
+                    },
+                }],
+                tool_choice: 'auto',
+            }),
+            signal,
+        }).catch(() => {
             if (signal.aborted) {
                 throw new Error('Model request stopped')
             }
             throw new Error('Could not connect to the model endpoint')
-        }
+        })
 
         if (!response.ok) {
             throw new Error(`Model endpoint returned HTTP ${response.status}`)
@@ -123,12 +120,9 @@ export class AgentModelService {
     }
 
     private async readJSONResponse (response: Response, onText: (text: string) => void): Promise<{ content: string, toolCalls: ToolCallBuffer[] }> {
-        let body: any
-        try {
-            body = await response.json()
-        } catch (_error) {
+        const body = await response.json().catch(() => {
             throw new Error('Model endpoint returned an invalid response')
-        }
+        })
         const message = body.choices?.[0]?.message
         if (!message || message.role !== 'assistant') {
             throw new Error('Model endpoint did not return an assistant message')
@@ -170,12 +164,13 @@ export class AgentModelService {
                 return data === '[DONE]'
             }
 
-            let payload: any
-            try {
-                payload = JSON.parse(data)
-            } catch (_error) {
-                throw new Error('Model endpoint returned an invalid stream chunk')
-            }
+            const payload = (() => {
+                try {
+                    return JSON.parse(data)
+                } catch (_error) {
+                    throw new Error('Model endpoint returned an invalid stream chunk')
+                }
+            })()
             const delta = payload.choices?.[0]?.delta
             if (!delta) {
                 if (payload.error) {
@@ -196,7 +191,7 @@ export class AgentModelService {
                 const index = partial.index ?? 0
                 let call = toolCalls.get(index)
                 if (!call) {
-                    call = { id: '', type: 'function', function: { name: '', arguments: '' } }
+                    call = { id: '', type: 'function', 'function': { name: '', arguments: '' } }
                     toolCalls.set(index, call)
                 }
                 call.id += partial.id ?? ''
@@ -244,7 +239,7 @@ export class AgentModelService {
         }
 
         if (!toolCalls.length) {
-            return { message: { role: 'assistant', content: content || 'The model returned an empty response.' } }
+            return { message: { role: 'assistant', content: content.length ? content : 'The model returned an empty response.' } }
         }
 
         const call = toolCalls[0]
@@ -252,12 +247,13 @@ export class AgentModelService {
             throw new Error('The model returned an unsupported terminal action')
         }
 
-        let args: { command?: unknown }
-        try {
-            args = JSON.parse(call.function.arguments)
-        } catch (_error) {
-            throw new Error('The model returned invalid terminal action arguments')
-        }
+        const args = (() => {
+            try {
+                return JSON.parse(call.function.arguments) as { command?: unknown }
+            } catch (_error) {
+                throw new Error('The model returned invalid terminal action arguments')
+            }
+        })()
         if (typeof args.command !== 'string') {
             throw new Error('The model terminal action did not include a command')
         }
@@ -265,7 +261,7 @@ export class AgentModelService {
         return {
             message: {
                 role: 'assistant',
-                content: content || null,
+                content: content.length ? content : null,
                 tool_calls: [call],
             },
             terminalCommand: {

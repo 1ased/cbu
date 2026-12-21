@@ -108,7 +108,10 @@ export class AgentCoordinatorService {
     }
 
     async retryModelRequest (): Promise<void> {
-        if (!this.state.taskActive || this.state.busy || this.state.pendingApproval || this.state.pendingReview) {
+        if (!this.state.taskActive
+            || this.state.busy
+            || this.state.pendingApproval !== null
+            || this.state.pendingReview !== null) {
             return
         }
         await this.requestNextStep()
@@ -310,11 +313,13 @@ export class AgentCoordinatorService {
     }
 
     private formatObservation (outputChanged: boolean, manualInputDetected: boolean, submissionError: boolean, snapshot: string|null): string {
-        const status = submissionError
-            ? 'Result unknown; Tabby reported a terminal input error.'
-            : manualInputDetected
-            ? 'Result unknown; manual keyboard input was detected.'
-            : 'Result unknown; inspect the terminal before continuing.'
+        let status = 'Result unknown; inspect the terminal before continuing.'
+        if (manualInputDetected) {
+            status = 'Result unknown; manual keyboard input was detected.'
+        }
+        if (submissionError) {
+            status = 'Result unknown; Tabby reported a terminal input error.'
+        }
         const output = outputChanged ? 'The visible screen changed.' : 'No visible screen change was detected.'
         return `${status} ${output}${snapshot ? `\n${snapshot}` : ''}`
     }

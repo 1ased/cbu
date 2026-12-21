@@ -11,6 +11,7 @@ Updated: 2026-12-22
 - Phase 2 PTY adapter code is committed and CI-validated; live local/SSH/bastion interaction is still pending desktop acceptance.
 - Phase 3 approval UI, OpenAI-compatible model loop, bounded latest-step context, and Vault-backed credential handling are implemented in the working tree. CI validation is pending.
 - The latest CI-validated checkpoint on `1ased/cbu/main` is `543fdef2`. Actions are enabled; unsigned development builds need no Secrets.
+- Phase 3 run `50846718213` passed SSH tests, unit tests, and typings, then failed lint on style checks in the model parser/coordinator. Those lint findings have been fixed; the rerun is pending. Windows packaging did not start.
 - The public push initially exposed Tabby's daily Dependabot configuration. It caused 171 workflow runs (159 Dependabot-related) and 53 auto-generated PRs. The personal configuration is now monthly with a one-PR limit per ecosystem; Dependabot build jobs are skipped. Twelve active/queued Dependabot runs were cancelled, and all 53 PRs were closed.
 - The first main build failed because the personal repo has no tags while Tabby's scripts call `git describe --tags`. The workflow now makes a run-scoped local tag for personal Linux/Windows jobs and skips upstream-only Docs deployment.
 - `Package-Build` run `50822038090` succeeded: Linux SSH tests, unit tests, typings, lint, Windows x64 build, unsigned packaging, and artifact upload all passed. Linux/macOS package jobs were skipped for `cbu`.
