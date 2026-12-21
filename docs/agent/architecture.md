@@ -42,6 +42,14 @@ Tabby's public terminal API exposes PTY input/output and session changes, but do
 - The adapter holds a per-session lock and watches the bound terminal's user input during observation. It never sends Ctrl+C on handoff.
 - Tabby does not yet provide reliable command completion for every shell and interactive bastion menu. An action therefore reports completion as `unknown`, blocks another action for that session, and requires explicit review before the task can continue. The adapter never retries the action.
 
+## Phase 3 model and approval flow
+
+- The model API uses an OpenAI-compatible Chat Completions endpoint and exposes only one function, `terminal_step`, per model request.
+- A task captures the confirmed terminal binding and host label once. A proposal stores that exact binding and the full command shown in the approval card.
+- Approval sends one command to the existing PTY. After the bounded observation wait, the task pauses for review because completion may be unknown. The user can inspect the real terminal, then continue or end the task.
+- The next model request includes the original task goal and only the latest assistant action/result pair. Terminal screen text is redacted and hard-bounded before it enters model context; the raw screen remains in the terminal.
+- Endpoint and model name are stored in Tabby configuration. API keys can be stored in Vault, or remain in memory for the app session if Vault is disabled. Keys are sent only in the HTTP authorization header.
+
 ## CI boundary
 
 GitHub Actions runs Linux checks and Windows x64 packaging. The personal repository skips upstream-only macOS/Linux package matrices, code signing, and Sentry uploads. Runtime model credentials are entered by the user in Tabby and are never Actions secrets.

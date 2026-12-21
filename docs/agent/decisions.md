@@ -51,3 +51,11 @@ Closing the sidebar hides its panel without destroying it. Moving it from left t
 ## D13 - Treat each PTY action as unknown until reliable completion evidence exists
 
 The first PTY adapter writes a single approved line to the bound terminal session and observes the active screen for a bounded interval. Since Tabby has no reliable universal command boundary, the adapter does not infer success or replay an action. It blocks further actions until the user reviews the result.
+
+## D14 - Give the model one OpenAI-compatible terminal action
+
+The first model connection uses an OpenAI-compatible Chat Completions endpoint with only the `terminal_step` function. The coordinator handles target binding, approval, PTY writes, waiting, and observation internally. It does not expose a general-purpose tool catalogue or MCP client.
+
+## D15 - Keep model context bounded to the current task and latest observation
+
+Each model request includes the original task goal and, after an approved action, only that action and its latest redacted screen result. Full terminal history remains in the left terminal. The API key is stored in Vault when available or in app memory for the current session.

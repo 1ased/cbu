@@ -13,6 +13,10 @@ class AgentConfigProvider extends ConfigProvider {
                 side: 'right',
                 width: 380,
             },
+            model: {
+                endpoint: 'https://api.openai.com/v1',
+                model: '',
+            },
         },
     }
 }

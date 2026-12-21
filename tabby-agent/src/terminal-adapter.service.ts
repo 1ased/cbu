@@ -14,6 +14,7 @@ export interface TerminalStepObservation {
     snapshotAvailable: boolean
     outputChanged: boolean
     manualInputDetected: boolean
+    submissionError: boolean
     completion: 'unknown'
 }
 
@@ -32,11 +33,15 @@ export class TerminalAdapterService {
         return binding.terminal.getBufferSnapshot(maxLines, maxCharacters)
     }
 
+    validateProposal (actionId: string, command: string): void {
+        this.validateActionId(actionId)
+        this.validateCommand(command)
+    }
+
     async executeApprovedLine (step: ApprovedTerminalStep, observationWaitMs = 1000): Promise<TerminalStepObservation> {
         const binding = step.binding
-        this.validateActionId(step.id)
+        this.validateProposal(step.id, step.command)
         this.assertTargetValid(binding)
-        this.validateCommand(step.command)
 
         const session = binding.session
         if (this.activeSessions.has(session) || this.sessionsAwaitingReview.has(session)) {
@@ -48,6 +53,7 @@ export class TerminalAdapterService {
         const inputSubscription = new Subscription()
         let manualInputDetected = false
         let actionAttempted = false
+        let submissionError = false
 
         try {
             inputSubscription.add(binding.terminal.input$.subscribe(() => {
@@ -56,7 +62,11 @@ export class TerminalAdapterService {
             this.assertTargetValid(binding)
             actionAttempted = true
             this.sessionsAwaitingReview.add(session)
-            binding.terminal.sendInput(`${step.command}\r`)
+            try {
+                binding.terminal.sendInput(`${step.command}\r`)
+            } catch (_error) {
+                submissionError = true
+            }
 
             const boundedWaitMs = Number.isFinite(observationWaitMs)
                 ? Math.max(0, Math.min(Math.floor(observationWaitMs), MAX_OBSERVATION_WAIT_MS))
@@ -79,6 +89,7 @@ export class TerminalAdapterService {
                 snapshotAvailable,
                 outputChanged: after !== null && after !== before,
                 manualInputDetected,
+                submissionError,
                 completion: 'unknown',
             }
         } finally {
@@ -94,6 +105,10 @@ export class TerminalAdapterService {
         if (!this.target.isValid(binding)) {
             throw new Error('The bound terminal session is no longer valid')
         }
+        this.sessionsAwaitingReview.delete(binding.session)
+    }
+
+    abandonUnknownResult (binding: AgentTerminalBinding): void {
         this.sessionsAwaitingReview.delete(binding.session)
     }
 
