@@ -35,3 +35,7 @@ Use the repository workflow and GitHub-hosted runners. The personal repository g
 ## D9 — Keep personal-repository dependency automation low-volume
 
 The personal repository checks Dependabot once a month and limits each ecosystem to one open update PR. Dependabot events skip the personal repository's build job, so routine version updates do not consume Windows or Linux runner time. The upstream repository keeps its existing schedule and CI behavior.
+
+## D10 — Supply a local CI version tag when the personal checkout has no tags
+
+Tabby's dependency-install and package scripts call `git describe --tags`. The personal repository may have no tag refs, so Linux and Windows jobs create a run-scoped local tag in the runner checkout. The tag is not pushed and does not change upstream release versioning.

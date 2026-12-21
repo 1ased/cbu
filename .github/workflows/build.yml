@@ -11,6 +11,14 @@ jobs:
       with:
         fetch-depth: 0
 
+    - name: Add a local version tag for personal builds
+      if: github.repository != 'Eugeny/tabby'
+      shell: bash
+      run: |
+        if ! git describe --tags >/dev/null 2>&1; then
+          git tag "v0.0.0-ci.${GITHUB_RUN_ID}"
+        fi
+
     - name: Installing Node
       uses: actions/setup-node@v4.4.0
       with:
@@ -326,6 +334,14 @@ jobs:
       uses: actions/checkout@v4
       with:
         fetch-depth: 0
+
+    - name: Add a local version tag for personal builds
+      if: github.repository != 'Eugeny/tabby'
+      shell: bash
+      run: |
+        if ! git describe --tags >/dev/null 2>&1; then
+          git tag "v0.0.0-ci.${GITHUB_RUN_ID}"
+        fi
 
     - name: Add Windows SDK signtool to PATH
       shell: powershell

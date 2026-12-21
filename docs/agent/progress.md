@@ -14,7 +14,8 @@ Updated: 2026-12-21
 - Commit `e71b305a` was pushed to `1ased/cbu/main`; GitHub recognizes the workflows, but no Actions run appeared for the empty-repository bootstrap push.
 - A local commit adds `workflow_dispatch` to `Package-Build`. It is not on the remote: two Git HTTPS pushes ended with a connection reset, and the subsequent GitHub API request to create a tree object was rejected, so no further remote write was attempted.
 - Root cause found: the initial public push included Tabby's upstream Dependabot configuration (12 npm ecosystems, daily schedule, up to 20 open PRs each). GitHub reports 171 workflow runs, 159 Dependabot-related runs, 53 open Dependabot PRs, and 52 Dependabot `Package-Build` runs queued or in progress.
-- Local mitigation is prepared: monthly checks, at most one update PR per ecosystem, and a personal-repository CI guard that skips Dependabot build jobs. It has not been pushed. The queue and PRs remain on GitHub.
+- Dependabot mitigation is on `cbu/main` in commit `34640664`: monthly checks, at most one update PR per ecosystem, personal-repository CI skips Dependabot build jobs, 12 active/queued Dependabot runs were cancelled, and all 53 auto-generated PRs were closed.
+- The `Package-Build` and Docs runs for `34640664` failed because the personal repository has no Git tags, while Tabby's scripts call `git describe --tags`. A local run-scoped version-tag fallback for Linux/Windows and a personal-repository Docs skip are now prepared but not pushed.
 
 ## User-confirmed constraints
 
@@ -27,5 +28,5 @@ Updated: 2026-12-21
 
 ## Immediate next work
 
-1. After remote-write authorization is restored, push the local manual-trigger and Dependabot mitigation commits, cancel queued Dependabot builds, and close the auto-generated PRs from the bootstrap scan.
-2. Run `Package-Build` on `main`; fix workflow failures before starting Phase 1 UI work.
+1. Push the run-scoped version-tag fallback and personal Docs skip to `cbu/main`.
+2. Rerun `Package-Build`; verify Linux checks and Windows x64 packaging before starting Phase 1 UI work.
