@@ -3,6 +3,7 @@ import { Subscription } from 'rxjs'
 import { AppService, BaseComponent, BaseTabComponent, ConfigService, SplitTabComponent, VaultService } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { AgentCoordinatorService, AgentCoordinatorState, AgentDisplayMessage } from './coordinator.service'
+import { isAgentEndpointAllowed } from './endpointPolicy'
 import { AgentTargetService } from './target.service'
 
 const AGENT_API_KEY_SECRET_TYPE = 'tabby-agent-api-key'
@@ -41,6 +42,11 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 <div class="agent-settings-fields">
                     <label for="agent-endpoint">OpenAI-compatible endpoint</label>
                     <input id="agent-endpoint" class="form-control form-control-sm" [(ngModel)]="endpoint" [disabled]="agentState.busy || agentState.taskActive" placeholder="https://api.openai.com/v1">
+                    <label class="agent-insecure-setting">
+                        <input type="checkbox" [(ngModel)]="allowInsecureHttp" [disabled]="agentState.busy || agentState.taskActive">
+                        <span>Allow remote HTTP (insecure)</span>
+                    </label>
+                    <div class="agent-insecure-warning" *ngIf="allowInsecureHttp">The API key and requests may be sent without encryption. Enable only on a trusted network.</div>
                     <label for="agent-model">Model name</label>
                     <input id="agent-model" class="form-control form-control-sm" [(ngModel)]="model" [disabled]="agentState.busy || agentState.taskActive" placeholder="Enter the model name supported by your endpoint">
                     <label for="agent-api-key">API key</label>
@@ -122,6 +128,9 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-bound-target .form-label, .agent-settings-fields label { margin: 8px 0 4px; font-size: 12px; }
         .agent-settings summary { cursor: pointer; font-weight: 600; }
         .agent-settings-fields { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
+        .agent-insecure-setting { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 12px; }
+        .agent-insecure-setting input { margin: 0; }
+        .agent-insecure-warning { color: var(--bs-warning); font-size: 12px; }
         .agent-settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .agent-chat { flex: 1 1 auto; min-height: 80px; overflow: auto; padding: 10px; }
         .agent-empty-state { padding: 18px 8px; color: var(--theme-fg-more-2); text-align: center; }
@@ -147,6 +156,7 @@ export class AgentSidebarComponent extends BaseComponent {
     endpoint: string
     model: string
     apiKey = ''
+    allowInsecureHttp = false
     prompt = ''
     hostLabel = ''
     bindingMessage = ''
@@ -167,6 +177,7 @@ export class AgentSidebarComponent extends BaseComponent {
         this.agentState = this.coordinator.state
         this.endpoint = this.config.store.agent.model.endpoint
         this.model = this.config.store.agent.model.model
+        this.allowInsecureHttp = this.config.store.agent.model.allowInsecureHttp ?? false
         this.subscribeUntilDestroyed(this.app.activeTabChange$, () => this.watchFocusedPane())
         this.subscribeUntilDestroyed(this.app.tabsChanged$, () => this.watchFocusedPane())
         this.subscribeUntilDestroyed(this.target.binding$, binding => {
@@ -198,7 +209,7 @@ export class AgentSidebarComponent extends BaseComponent {
     get canStartTask (): boolean {
         return this.bindingValid
             && !!this.hostLabel.trim()
-            && this.isEndpointAllowed(this.endpoint)
+            && isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)
             && !!this.model.trim()
             && !!this.apiKey.trim()
             && !!this.prompt.trim()
@@ -217,7 +228,13 @@ export class AgentSidebarComponent extends BaseComponent {
         if (!this.hostLabel.trim()) {
             return 'Enter the host label you confirmed in the terminal.'
         }
-        if (!this.isEndpointAllowed(this.endpoint) || !this.model.trim() || !this.apiKey.trim()) {
+        if (!isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)) {
+            return 'Use HTTPS for remote model endpoints or enable Allow remote HTTP (insecure).'
+        }
+        if (!this.model.trim()) {
+            return 'Enter the model name supported by your endpoint.'
+        }
+        if (!this.apiKey.trim()) {
             return 'Complete Model connection, including an API key.'
         }
         if (!this.prompt.trim()) {
@@ -260,8 +277,8 @@ export class AgentSidebarComponent extends BaseComponent {
 
     async saveConnectionSettings (): Promise<void> {
         const endpoint = this.endpoint.trim().replace(/\/+$/, '')
-        if (!this.isEndpointAllowed(endpoint)) {
-            this.connectionMessage = 'Use an HTTPS endpoint (HTTP is allowed only on localhost). Do not put keys or tokens in the URL.'
+        if (!isAgentEndpointAllowed(endpoint, this.allowInsecureHttp)) {
+            this.connectionMessage = 'Use HTTPS for remote endpoints or enable Allow remote HTTP (insecure). Do not put keys or tokens in the URL.'
             return
         }
         if (!this.model.trim()) {
@@ -270,6 +287,7 @@ export class AgentSidebarComponent extends BaseComponent {
         }
         this.config.store.agent.model.endpoint = endpoint
         this.config.store.agent.model.model = this.model.trim()
+        this.config.store.agent.model.allowInsecureHttp = this.allowInsecureHttp
         try {
             await this.config.save()
             this.connectionMessage = 'Model endpoint saved.'
@@ -327,6 +345,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 endpoint: this.endpoint.trim(),
                 model: this.model.trim(),
                 apiKey: this.apiKey,
+                allowInsecureHttp: this.allowInsecureHttp,
             })
             this.prompt = ''
         } catch (error) {
@@ -366,20 +385,6 @@ export class AgentSidebarComponent extends BaseComponent {
 
     trackMessage (_index: number, message: AgentDisplayMessage): string {
         return message.id
-    }
-
-    private isEndpointAllowed (endpoint: string): boolean {
-        try {
-            const url = new URL(endpoint.trim())
-            const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-            return (url.protocol === 'https:' || url.protocol === 'http:' && isLocal)
-                && !url.username
-                && !url.password
-                && !url.search
-                && !url.hash
-        } catch {
-            return false
-        }
     }
 
     private watchFocusedPane (): void {

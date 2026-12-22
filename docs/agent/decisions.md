@@ -59,3 +59,7 @@ The first model connection uses an OpenAI-compatible Chat Completions endpoint w
 ## D15 - Keep model context bounded to the current task and latest observation
 
 Each model request includes the original task goal and, after an approved action, only that action and its latest redacted screen result. Full terminal history remains in the left terminal. The API key is stored in Vault when available or in app memory for the current session.
+
+## D16 - Require explicit opt-in for remote HTTP model endpoints
+
+HTTPS and loopback HTTP are allowed by default. Remote HTTP is disabled by default because the API key and prompts have no transport encryption; users may explicitly enable it for trusted networks. Credentials and tokens remain disallowed in endpoint URLs.

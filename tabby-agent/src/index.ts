@@ -17,6 +17,7 @@ class AgentConfigProvider extends ConfigProvider {
             model: {
                 endpoint: 'https://api.openai.com/v1',
                 model: '',
+                allowInsecureHttp: false,
             },
         },
     }

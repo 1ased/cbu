@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core'
+import { isAgentEndpointAllowed } from './endpointPolicy'
 
 export type AgentModelRole = 'system'|'user'|'assistant'|'tool'
 
@@ -22,6 +23,7 @@ export interface AgentModelSettings {
     endpoint: string
     model: string
     apiKey: string
+    allowInsecureHttp: boolean
 }
 
 export interface AgentModelResponse {
@@ -54,6 +56,9 @@ export class AgentModelService {
     ): Promise<AgentModelResponse> {
         if (!settings.endpoint.trim() || !settings.model.trim() || !settings.apiKey.trim()) {
             throw new Error('Configure the model endpoint, model name, and API key first')
+        }
+        if (!isAgentEndpointAllowed(settings.endpoint, settings.allowInsecureHttp)) {
+            throw new Error('Use HTTPS for remote model endpoints, or explicitly allow insecure HTTP in Agent settings.')
         }
 
         const response = await fetch(this.completionsURL(settings.endpoint), {
