@@ -26,7 +26,8 @@ Updated: 2026-12-22
 - Phase 2 portable artifact is available from run `50839677052`; GitHub's artifact archive is 185,870,637 bytes.
 - Phase 3 portable artifact `tabby-0.0.1-nightly.0-portable-x64.zip` (186,483,857 bytes) is downloaded to `dist/github-actions-50847840177/`; the GitHub artifact archive is 185,899,587 bytes.
 - Runtime launch of the Phase 3 artifact stalled at the splash screen. Reproduction with an isolated temporary profile captured Angular error `NG0204` during bootstrap. The Agent toolbar provider injects `SidebarService` but lacked `@Injectable`; the annotation has been added and needs a new CI build and isolated launch verification.
-- Desktop acceptance found that the terminal binding button gave no visible feedback and did not focus the host-label input. The sidebar now reports bind/unbind/session errors, preserves the label on repeated binding to the same terminal, and focuses the host-label field after a successful bind. A new Actions build and live retest are pending.
+- Desktop acceptance found that the terminal binding button gave no visible feedback and did not focus the host-label input. The sidebar now reports bind/unbind/session errors, preserves the label on repeated binding to the same terminal, and focuses the host-label field after a successful bind. Actions run `51086248347` passed; live retest is pending.
+- Follow-up desktop acceptance found the task composer disabled itself until a prompt existed, preventing prompt entry. The composer now remains editable while idle; task submission still checks binding, host label, model endpoint/name, API key, and prompt, with a hint for the first unmet requirement. CI build and runtime retest are pending.
 
 ## User-confirmed constraints
 

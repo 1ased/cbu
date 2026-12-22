@@ -96,7 +96,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </section>
 
             <form class="agent-composer" (ngSubmit)="startTask()">
-                <textarea class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canStartTask" placeholder="Describe one task for the bound terminal"></textarea>
+                <textarea class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Describe one task for the bound terminal"></textarea>
+                <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
                 <div class="agent-composer-footer">
                     <span class="agent-muted" *ngIf="agentState.busy">Thinking…</span>
                     <span class="agent-muted" *ngIf="agentState.taskActive && !agentState.busy">Task active</span>
@@ -135,6 +136,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-error { color: var(--bs-danger); }
         .agent-composer { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--theme-secondary); }
         .agent-composer textarea { resize: vertical; max-height: 160px; }
+        .agent-composer-hint { margin-top: 6px; }
         .agent-composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
         .agent-composer-footer .agent-muted { margin-right: auto; }
     `],
@@ -202,6 +204,26 @@ export class AgentSidebarComponent extends BaseComponent {
             && !!this.prompt.trim()
             && !this.agentState.busy
             && !this.agentState.taskActive
+    }
+
+    get canEditPrompt (): boolean {
+        return !this.agentState.busy && !this.agentState.taskActive
+    }
+
+    get taskBlockReason (): string {
+        if (!this.bindingValid) {
+            return 'Bind an active terminal before starting a task.'
+        }
+        if (!this.hostLabel.trim()) {
+            return 'Enter the host label you confirmed in the terminal.'
+        }
+        if (!this.isEndpointAllowed(this.endpoint) || !this.model.trim() || !this.apiKey.trim()) {
+            return 'Complete Model connection, including an API key.'
+        }
+        if (!this.prompt.trim()) {
+            return 'Describe the task to enable Start task.'
+        }
+        return ''
     }
 
     bindCurrentTerminal (): void {
