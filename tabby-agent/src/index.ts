@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-extraneous-class */
 import { CommonModule } from '@angular/common'
-import { NgModule } from '@angular/core'
+import { Injectable, NgModule } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { ConfigProvider, SIDEBAR_PANELS, SidebarService, ToolbarButtonProvider } from 'tabby-core'
 
 import { AgentSidebarComponent } from './sidebar.component'
 
+@Injectable()
 class AgentConfigProvider extends ConfigProvider {
     defaults = {
         agent: {
@@ -21,6 +22,7 @@ class AgentConfigProvider extends ConfigProvider {
     }
 }
 
+@Injectable()
 class AgentToolbarButtonProvider extends ToolbarButtonProvider {
     constructor (private sidebar: SidebarService) {
         super()

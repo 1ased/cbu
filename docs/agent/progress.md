@@ -25,6 +25,7 @@ Updated: 2026-12-22
 - Phase 1 portable artifact `tabby-0.0.1-nightly.0-portable-x64.zip` (186,445,952 bytes) is downloaded to `dist/github-actions-50832885567/` for desktop acceptance. The GitHub artifact archive is 185,864,321 bytes.
 - Phase 2 portable artifact is available from run `50839677052`; GitHub's artifact archive is 185,870,637 bytes.
 - Phase 3 portable artifact `tabby-0.0.1-nightly.0-portable-x64.zip` (186,483,857 bytes) is downloaded to `dist/github-actions-50847840177/`; the GitHub artifact archive is 185,899,587 bytes.
+- Runtime launch of the Phase 3 artifact stalled at the splash screen. Reproduction with an isolated temporary profile captured Angular error `NG0204` during bootstrap. The Agent toolbar provider injects `SidebarService` but lacked `@Injectable`; the annotation has been added and needs a new CI build and isolated launch verification.
 
 ## User-confirmed constraints
 
@@ -37,8 +38,8 @@ Updated: 2026-12-22
 
 ## Immediate next work
 
-1. Run desktop acceptance with the Phase 3 Windows artifact: configure an OpenAI-compatible endpoint/key, test an approved local command, then test SSH and the manually selected bastion host.
-2. Verify that each action pauses for approval, the exact command appears in the bound terminal, unknown results require review, and tab changes never retarget the task.
+1. Build and launch the `@Injectable` fix using a fresh isolated profile; verify that Tabby reaches its main window without touching the user's existing settings.
+2. After startup succeeds, test model setup, approved local commands, SSH, and the manually selected bastion host. Verify unknown-result review and tab-target locking.
 
 ## Local validation for the current change
 
