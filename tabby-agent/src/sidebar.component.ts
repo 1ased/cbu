@@ -1,4 +1,4 @@
-import { Component } from '@angular/core'
+import { Component, ElementRef, ViewChild } from '@angular/core'
 import { Subscription } from 'rxjs'
 import { AppService, BaseComponent, BaseTabComponent, ConfigService, SplitTabComponent, VaultService } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
@@ -21,7 +21,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 <ng-template #noTerminal>
                     <div class="agent-muted">Focus a terminal pane to choose a target.</div>
                 </ng-template>
-                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="!currentTerminal?.session?.open || agentState.taskActive">Bind focused terminal</button>
+                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive">Bind focused terminal</button>
+                <div class="agent-binding-feedback" role="status" aria-live="polite" *ngIf="bindingMessage">{{ bindingMessage }}</div>
 
                 <div class="agent-bound-target" *ngIf="boundTerminal">
                     <div class="agent-bound-row">
@@ -30,7 +31,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     </div>
                     <div class="agent-muted">{{ boundTerminal.displayTitle }}</div>
                     <label class="form-label" for="agent-host-label">Host label you confirmed in the terminal</label>
-                    <input id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive" maxlength="128" placeholder="For example: selected bastion host">
+                    <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive" maxlength="128" placeholder="For example: selected bastion host">
                     <button class="btn btn-outline-secondary btn-sm mt-2" (click)="clearBinding()" [disabled]="agentState.taskActive">Unbind</button>
                 </div>
             </div>
@@ -115,6 +116,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-candidate-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .agent-muted { color: var(--theme-fg-more-2); font-size: 12px; }
         .agent-bind-button { margin-top: 8px; }
+        .agent-binding-feedback { margin-top: 6px; color: var(--theme-fg-more-1); font-size: 12px; }
         .agent-bound-target { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--theme-secondary); }
         .agent-bound-target .form-label, .agent-settings-fields label { margin: 8px 0 4px; font-size: 12px; }
         .agent-settings summary { cursor: pointer; font-weight: 600; }
@@ -145,7 +147,10 @@ export class AgentSidebarComponent extends BaseComponent {
     apiKey = ''
     prompt = ''
     hostLabel = ''
+    bindingMessage = ''
     connectionMessage = ''
+
+    @ViewChild('hostLabelInput') private hostLabelInput?: ElementRef<HTMLInputElement>
 
     private focusSubscriptions = new Subscription()
 
@@ -165,6 +170,8 @@ export class AgentSidebarComponent extends BaseComponent {
         this.subscribeUntilDestroyed(this.target.binding$, binding => {
             if (!binding) {
                 this.hostLabel = ''
+            } else if (!binding.valid) {
+                this.bindingMessage = 'The terminal session changed or closed. Bind the focused terminal again.'
             }
         })
         this.subscribeUntilDestroyed(this.coordinator.state$, state => {
@@ -198,13 +205,35 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     bindCurrentTerminal (): void {
-        if (this.currentTerminal && this.target.bind(this.currentTerminal)) {
+        const terminal = this.currentTerminal
+        if (!terminal) {
+            this.bindingMessage = 'Focus a terminal pane before binding.'
+            return
+        }
+        if (!terminal.session?.open) {
+            this.bindingMessage = 'This terminal is not connected. Connect it before binding.'
+            return
+        }
+
+        const currentBinding = this.target.binding
+        if (this.target.isValid(currentBinding) && currentBinding.terminal === terminal) {
+            this.bindingMessage = 'This terminal is already bound. Enter or edit the host label below.'
+            this.focusHostLabel()
+            return
+        }
+
+        if (this.target.bind(terminal)) {
             this.hostLabel = ''
+            this.bindingMessage = `Bound to ${terminal.displayTitle}. Enter the host label you confirmed in this terminal.`
+            this.focusHostLabel()
+        } else {
+            this.bindingMessage = 'Could not bind this terminal. Check that its session is still connected.'
         }
     }
 
     clearBinding (): void {
         this.target.clear()
+        this.bindingMessage = 'Terminal unbound.'
     }
 
     async saveConnectionSettings (): Promise<void> {
@@ -342,5 +371,9 @@ export class AgentSidebarComponent extends BaseComponent {
             tab = split.getFocusedTab()
         }
         this.currentTerminal = tab instanceof BaseTerminalTabComponent ? tab : null
+    }
+
+    private focusHostLabel (): void {
+        setTimeout(() => this.hostLabelInput?.nativeElement.focus())
     }
 }
