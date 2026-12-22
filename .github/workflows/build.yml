@@ -23,6 +23,10 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: |
+          yarn.lock
+          app/yarn.lock
 
     - name: Install deps
       run: |
@@ -73,6 +77,10 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: |
+          yarn.lock
+          app/yarn.lock
 
     - run: rustup target add ${{matrix.rust_triple}}
 
@@ -186,6 +194,10 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: |
+          yarn.lock
+          app/yarn.lock
 
     - name: Install FPM
       run: |
@@ -404,6 +416,10 @@ jobs:
       uses: actions/setup-node@v4.4.0
       with:
         node-version: 22
+        cache: yarn
+        cache-dependency-path: |
+          yarn.lock
+          app/yarn.lock
 
     - run: rustup target add ${{matrix.rust_triple}}
 
