@@ -1,6 +1,16 @@
 import { Injectable } from '@angular/core'
 import { BehaviorSubject, Observable } from 'rxjs'
 import { AgentModelMessage, AgentModelService, AgentModelSettings } from './model.service'
+import {
+    AgentTaskEventInput,
+    AgentTaskStatus,
+    AgentTaskThread,
+    appendAgentTaskEvent,
+    createAgentTaskEvent,
+    createAgentTaskThread,
+    hasAgentTaskAction,
+    transitionAgentTaskThread,
+} from './task-session.model'
 import { AgentTerminalBinding, AgentTargetService } from './target.service'
 import { TerminalAdapterService } from './terminal-adapter.service'
 
@@ -30,6 +40,7 @@ export interface AgentPendingReview {
 
 export interface AgentCoordinatorState {
     messages: AgentDisplayMessage[]
+    thread: AgentTaskThread|null
     busy: boolean
     streamingText: string
     pendingApproval: AgentPendingApproval|null
@@ -47,6 +58,7 @@ const MAX_APPROVED_ACTIONS_PER_TASK = 20
 export class AgentCoordinatorService {
     private stateChanged = new BehaviorSubject<AgentCoordinatorState>({
         messages: [],
+        thread: null,
         busy: false,
         streamingText: '',
         pendingApproval: null,
@@ -62,6 +74,8 @@ export class AgentCoordinatorService {
     private latestActionMessages: AgentModelMessage[] = []
     private abortController: AbortController|null = null
     private approvedActions = 0
+    private currentTurnId = ''
+    private terminalActionInFlight = false
 
     constructor (
         private target: AgentTargetService,
@@ -95,8 +109,18 @@ export class AgentCoordinatorService {
         this.modelSettings = { ...settings }
         this.latestActionMessages = []
         this.approvedActions = 0
+        this.terminalActionInFlight = false
+        const thread = createAgentTaskThread({
+            id: this.newId(),
+            goal: boundedGoal,
+            targetBindingId: binding.bindingId,
+            targetLabel: boundedTargetLabel,
+            targetSessionGeneration: binding.sessionGeneration,
+        })
+        this.currentTurnId = thread.turns[0].id
         this.stateChanged.next({
             messages: [{ id: this.newId(), role: 'user', text: boundedGoal }],
+            thread,
             busy: false,
             streamingText: '',
             pendingApproval: null,
@@ -104,6 +128,7 @@ export class AgentCoordinatorService {
             taskActive: true,
             error: null,
         })
+        this.recordEvent({ type: 'userMessage', text: boundedGoal })
         await this.requestNextStep()
     }
 
@@ -123,21 +148,42 @@ export class AgentCoordinatorService {
             return
         }
         if (!this.target.isValid(pending.binding)) {
-            this.patch({ error: 'The bound terminal changed. Rebind it before approving this command.' })
+            this.finishTask('The bound terminal changed. Rebind it before approving this command.', 'pausedDisconnected')
             return
         }
 
         this.patch({ busy: true, error: null })
         try {
+            this.recordEvent({ type: 'approvalResolved', actionId: pending.id, decision: 'approved' })
+            this.transitionThread('executing')
+            this.terminalActionInFlight = true
             const observation = await this.terminalAdapter.executeApprovedLine({
                 id: pending.id,
                 command: pending.command,
                 binding: pending.binding,
             })
+            this.terminalActionInFlight = false
+            this.transitionThread('observing')
             this.approvedActions++
             const redactedSnapshot = observation.snapshot === null
                 ? null
                 : AgentModelService.redactTerminalText(observation.snapshot)
+            if (!observation.submissionError) {
+                this.recordEvent({
+                    type: 'commandSent',
+                    actionId: pending.id,
+                    command: pending.command,
+                })
+            }
+            this.recordEvent({
+                type: 'outputObserved',
+                actionId: pending.id,
+                completion: observation.completion,
+                outputChanged: observation.outputChanged,
+                manualInputDetected: observation.manualInputDetected,
+                submissionError: observation.submissionError,
+                snapshot: redactedSnapshot,
+            })
             const toolMessage: AgentModelMessage = {
                 role: 'tool',
                 tool_call_id: pending.id,
@@ -160,6 +206,7 @@ export class AgentCoordinatorService {
                 role: 'tool',
                 text: this.formatObservation(observation.outputChanged, observation.manualInputDetected, observation.submissionError, redactedSnapshot),
             })
+            this.transitionThread('waitingReview')
             this.patch({
                 busy: false,
                 pendingApproval: null,
@@ -174,7 +221,8 @@ export class AgentCoordinatorService {
                 },
             })
         } catch (error) {
-            this.patch({ busy: false, error: String(error) })
+            this.terminalActionInFlight = false
+            this.finishTask(String(error), 'failed')
         }
     }
 
@@ -188,12 +236,13 @@ export class AgentCoordinatorService {
             tool_call_id: pending.id,
             content: 'The user rejected this command. It was not sent to the terminal.',
         }]
+        this.recordEvent({ type: 'approvalResolved', actionId: pending.id, decision: 'rejected' })
         this.appendMessage({
             id: this.newId(),
             role: 'tool',
             text: 'Command rejected. Nothing was sent to the terminal.',
         })
-        this.finishTask()
+        this.finishTask(null, 'cancelled')
     }
 
     async continueAfterReview (): Promise<void> {
@@ -205,9 +254,14 @@ export class AgentCoordinatorService {
         try {
             this.terminalAdapter.resolveUnknownResult(binding)
         } catch (error) {
-            this.finishTask(String(error))
+            this.finishTask(
+                String(error),
+                this.target.isValid(binding) ? 'failed' : 'pausedDisconnected',
+            )
             return
         }
+        this.recordEvent({ type: 'reviewResolved', actionId: review.id, decision: 'continue' })
+        this.transitionThread('planning')
         this.patch({ pendingReview: null, error: null })
         await this.requestNextStep()
     }
@@ -222,17 +276,24 @@ export class AgentCoordinatorService {
                     this.terminalAdapter.abandonUnknownResult(binding)
                 }
             } catch (error) {
-                this.finishTask(String(error))
+                this.finishTask(
+                    String(error),
+                    this.target.isValid(binding) ? 'failed' : 'pausedDisconnected',
+                )
                 return
             }
+            this.recordEvent({ type: 'reviewResolved', actionId: this.state.pendingReview.id, decision: 'end' })
         }
-        this.finishTask()
+        this.finishTask(null, 'cancelled')
     }
 
     stop (): void {
+        if (this.terminalActionInFlight) {
+            return
+        }
         this.abortController?.abort()
         this.abortController = null
-        this.finishTask()
+        this.finishTask(null, 'cancelled')
     }
 
     private async requestNextStep (): Promise<void> {
@@ -248,12 +309,13 @@ export class AgentCoordinatorService {
         const binding = this.binding
         const modelSettings = this.modelSettings
         if (!binding || !modelSettings || !this.target.isValid(binding)) {
-            this.finishTask('The bound terminal session is no longer valid. Rebind before continuing.')
+            this.finishTask('The bound terminal session is no longer valid. Rebind before continuing.', 'pausedDisconnected')
             return
         }
 
         this.abortController = new AbortController()
         const signal = this.abortController.signal
+        this.transitionThread('streaming')
         this.patch({ busy: true, streamingText: '', error: null })
 
         try {
@@ -269,12 +331,18 @@ export class AgentCoordinatorService {
                 signal,
             )
 
+            if (signal.aborted || !this.state.taskActive) {
+                return
+            }
             this.abortController = null
             if (response.terminalCommand) {
                 if (!this.target.isValid(binding)) {
                     throw new Error('The bound terminal changed while the model was responding')
                 }
                 this.terminalAdapter.validateProposal(response.terminalCommand.id, response.terminalCommand.command)
+                if (this.state.thread && hasAgentTaskAction(this.state.thread, response.terminalCommand.id)) {
+                    throw new Error('The model reused a terminal action ID. Retry the model request to obtain a new action ID.')
+                }
                 const pending: AgentPendingApproval = {
                     ...response.terminalCommand,
                     binding,
@@ -283,19 +351,32 @@ export class AgentCoordinatorService {
                 }
                 if (response.message.content) {
                     this.appendMessage({ id: this.newId(), role: 'assistant', text: response.message.content })
+                    this.recordEvent({ type: 'assistantMessage', text: response.message.content })
                 }
+                this.recordEvent({
+                    type: 'approvalRequested',
+                    actionId: pending.id,
+                    command: pending.command,
+                    targetLabel: pending.targetLabel,
+                })
+                this.transitionThread('waitingApproval')
                 this.patch({ pendingApproval: pending, busy: false, streamingText: '' })
                 return
             }
 
             const text = response.message.content ?? 'The model returned no text.'
             this.appendMessage({ id: this.newId(), role: 'assistant', text })
+            this.recordEvent({ type: 'assistantMessage', text })
             this.finishTask()
         } catch (error) {
             this.abortController = null
             if (signal.aborted) {
-                this.finishTask()
+                this.finishTask(null, 'cancelled')
+            } else if (!this.target.isValid(binding)) {
+                this.finishTask('The bound terminal session changed while the model was responding.', 'pausedDisconnected')
             } else {
+                this.recordEvent({ type: 'error', message: String(error) })
+                this.transitionThread('planning')
                 this.patch({ busy: false, streamingText: '', error: String(error) })
             }
         }
@@ -328,19 +409,54 @@ export class AgentCoordinatorService {
         this.patch({ messages: [...this.state.messages, message].slice(-MAX_VISIBLE_MESSAGES) })
     }
 
+    private recordEvent (input: AgentTaskEventInput): void {
+        const thread = this.state.thread
+        if (!thread) {
+            return
+        }
+        const event = createAgentTaskEvent({
+            id: this.newId(),
+            threadId: thread.id,
+            turnId: this.currentTurnId || thread.turns[0].id,
+            timestamp: Date.now(),
+        }, input)
+        this.patch({ thread: appendAgentTaskEvent(thread, event) })
+    }
+
+    private transitionThread (status: AgentTaskStatus): void {
+        const thread = this.state.thread
+        if (!thread || thread.status === status) {
+            return
+        }
+        const nextThread = transitionAgentTaskThread(thread, status, {
+            id: this.newId(),
+            turnId: this.currentTurnId || thread.turns[0].id,
+            timestamp: Date.now(),
+        })
+        this.patch({ thread: nextThread })
+    }
+
     private patch (patch: Partial<AgentCoordinatorState>): void {
         this.stateChanged.next({ ...this.state, ...patch })
     }
 
-    private finishTask (error: string|null = null): void {
+    private finishTask (error: string|null = null, status: AgentTaskStatus = error ? 'failed' : 'completed'): void {
         this.abortController?.abort()
         this.abortController = null
+        if (error) {
+            this.recordEvent({ type: 'error', message: error })
+        }
+        if (this.state.thread && this.state.thread.status !== status) {
+            this.transitionThread(status)
+        }
         this.taskGoal = ''
         this.targetLabel = ''
         this.binding = null
         this.modelSettings = null
         this.latestActionMessages = []
         this.approvedActions = 0
+        this.currentTurnId = ''
+        this.terminalActionInFlight = false
         this.patch({
             busy: false,
             streamingText: '',

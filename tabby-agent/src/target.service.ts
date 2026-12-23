@@ -3,6 +3,7 @@ import { BehaviorSubject, Observable, Subscription } from 'rxjs'
 import { BaseSession, BaseTerminalTabComponent } from 'tabby-terminal'
 
 export interface AgentTerminalBinding {
+    bindingId: string
     terminal: BaseTerminalTabComponent<any>
     session: BaseSession
     sessionGeneration: number
@@ -26,6 +27,7 @@ export class AgentTargetService {
         this.bindingSubscriptions.unsubscribe()
         this.bindingSubscriptions = new Subscription()
         const binding: AgentTerminalBinding = {
+            bindingId: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
             terminal,
             session,
             sessionGeneration: terminal.sessionGeneration,

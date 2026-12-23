@@ -1,0 +1,196 @@
+export type AgentTaskStatus =
+    | 'planning'
+    | 'streaming'
+    | 'waitingApproval'
+    | 'executing'
+    | 'observing'
+    | 'waitingReview'
+    | 'pausedDisconnected'
+    | 'completed'
+    | 'failed'
+    | 'cancelled'
+
+export interface AgentTaskEventMetadata {
+    id: string
+    threadId: string
+    turnId: string
+    timestamp: number
+}
+
+type AgentTaskEventOf<Type extends string, Details extends object = object> = AgentTaskEventMetadata & Details & { type: Type }
+
+export type AgentTaskEvent =
+    | AgentTaskEventOf<'threadStarted', { goal: string }>
+    | AgentTaskEventOf<'userMessage', { text: string }>
+    | AgentTaskEventOf<'assistantMessage', { text: string }>
+    | AgentTaskEventOf<'assistantDelta', { text: string }>
+    | AgentTaskEventOf<'planUpdated', { summary: string }>
+    | AgentTaskEventOf<'approvalRequested', { actionId: string; command: string; targetLabel: string }>
+    | AgentTaskEventOf<'approvalResolved', { actionId: string; decision: 'approved'|'rejected' }>
+    | AgentTaskEventOf<'commandSent', { actionId: string; command: string }>
+    | AgentTaskEventOf<'outputObserved', {
+        actionId: string
+        completion: 'running'|'completed'|'cancelled'|'unknown'
+        outputChanged: boolean
+        manualInputDetected: boolean
+        submissionError: boolean
+        snapshot: string|null
+    }>
+    | AgentTaskEventOf<'reviewResolved', { actionId: string; decision: 'continue'|'end' }>
+    | AgentTaskEventOf<'statusChanged', { status: AgentTaskStatus }>
+    | AgentTaskEventOf<'error', { message: string }>
+
+export type AgentTaskEventInput = AgentTaskEvent extends infer Event
+    ? Event extends AgentTaskEventMetadata
+        ? Omit<Event, keyof AgentTaskEventMetadata>
+        : never
+    : never
+
+export function createAgentTaskEvent (metadata: AgentTaskEventMetadata, input: AgentTaskEventInput): AgentTaskEvent {
+    return { ...input, ...metadata } as AgentTaskEvent
+}
+
+export interface AgentTaskThread {
+    id: string
+    title: string
+    targetBindingId: string
+    targetLabel: string
+    targetSessionGeneration: number
+    status: AgentTaskStatus
+    createdAt: number
+    updatedAt: number
+    lastEventId: string
+    turns: AgentTaskTurn[]
+    events: AgentTaskEvent[]
+}
+
+export interface AgentTaskTurn {
+    id: string
+    threadId: string
+    source: 'userGoal'|'steering'
+    text: string
+    createdAt: number
+}
+
+export interface CreateAgentTaskThreadOptions {
+    id: string
+    goal: string
+    targetBindingId: string
+    targetLabel: string
+    targetSessionGeneration: number
+    createdAt?: number
+}
+
+const allowedTransitions: Record<AgentTaskStatus, ReadonlySet<AgentTaskStatus>> = {
+    planning: new Set(['streaming', 'waitingApproval', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
+    streaming: new Set(['planning', 'waitingApproval', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
+    waitingApproval: new Set(['executing', 'planning', 'failed', 'cancelled', 'pausedDisconnected']),
+    executing: new Set(['observing', 'waitingReview', 'failed', 'pausedDisconnected']),
+    observing: new Set(['waitingReview', 'failed', 'pausedDisconnected']),
+    waitingReview: new Set(['planning', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
+    pausedDisconnected: new Set(['planning', 'failed', 'cancelled']),
+    completed: new Set(),
+    failed: new Set(['planning', 'cancelled']),
+    cancelled: new Set(),
+}
+
+export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): AgentTaskThread {
+    const goal = options.goal.trim()
+    const targetBindingId = options.targetBindingId.trim()
+    const targetLabel = options.targetLabel.trim()
+    const createdAt = options.createdAt ?? Date.now()
+    if (!options.id.trim()) {
+        throw new Error('Task thread ID cannot be empty')
+    }
+    if (!goal) {
+        throw new Error('Task goal cannot be empty')
+    }
+    if (!targetBindingId) {
+        throw new Error('Task target binding ID cannot be empty')
+    }
+    if (!targetLabel) {
+        throw new Error('Task target label cannot be empty')
+    }
+    if (!Number.isInteger(options.targetSessionGeneration) || options.targetSessionGeneration < 0) {
+        throw new Error('Task target session generation must be a non-negative integer')
+    }
+    if (!Number.isFinite(createdAt)) {
+        throw new Error('Task creation time must be finite')
+    }
+
+    const threadId = options.id
+    const turnId = `${threadId}:turn:1`
+    const turn: AgentTaskTurn = {
+        id: turnId,
+        threadId,
+        source: 'userGoal',
+        text: goal,
+        createdAt,
+    }
+    const event: AgentTaskEvent = {
+        id: `${threadId}:started`,
+        threadId,
+        turnId,
+        timestamp: createdAt,
+        type: 'threadStarted',
+        goal,
+    }
+    return {
+        id: threadId,
+        title: goal.split(/\r?\n/, 1)[0].slice(0, 80),
+        targetBindingId,
+        targetLabel,
+        targetSessionGeneration: options.targetSessionGeneration,
+        status: 'planning',
+        createdAt,
+        updatedAt: createdAt,
+        lastEventId: event.id,
+        turns: [turn],
+        events: [event],
+    }
+}
+
+export function appendAgentTaskEvent (thread: AgentTaskThread, event: AgentTaskEvent): AgentTaskThread {
+    if (event.threadId !== thread.id) {
+        throw new Error('Task event belongs to a different thread')
+    }
+    if (!event.id.trim() || !event.turnId.trim() || !Number.isFinite(event.timestamp)) {
+        throw new Error('Task event requires an ID, turn ID, and finite timestamp')
+    }
+    if (thread.events.some(existing => existing.id === event.id)) {
+        return thread
+    }
+    return {
+        ...thread,
+        updatedAt: Math.max(thread.updatedAt, event.timestamp),
+        lastEventId: event.id,
+        events: [...thread.events, event],
+    }
+}
+
+export function hasAgentTaskAction (thread: AgentTaskThread, actionId: string): boolean {
+    return thread.events.some(event => 'actionId' in event && event.actionId === actionId)
+}
+
+export function transitionAgentTaskThread (
+    thread: AgentTaskThread,
+    status: AgentTaskStatus,
+    event: Omit<Extract<AgentTaskEvent, { type: 'statusChanged' }>, 'type'|'status'|'threadId'>,
+): AgentTaskThread {
+    if (thread.status === status || thread.events.some(existing => existing.id === event.id)) {
+        return thread
+    }
+    if (!allowedTransitions[thread.status].has(status)) {
+        throw new Error(`Invalid task status transition: ${thread.status} -> ${status}`)
+    }
+    const statusEvent: AgentTaskEvent = {
+        ...event,
+        threadId: thread.id,
+        type: 'statusChanged',
+        status,
+    }
+    return {
+        ...appendAgentTaskEvent(thread, statusEvent),
+        status,
+    }
+}

@@ -2,6 +2,8 @@
 
 Updated: 2026-12-23
 
+Status: in progress — milestone 4.1 thread/event contracts and coordinator event capture are in the working tree; CI verification is pending.
+
 ## Goal
 
 Give Tabby Agent a Codex-inspired task experience: distinct sessions, a readable event timeline, live terminal observations, and queued user steering while work is in progress. The bound PTY and current approval rules remain the execution boundary.
@@ -11,10 +13,10 @@ Give Tabby Agent a Codex-inspired task experience: distinct sessions, a readable
 - The model loop currently exposes one `terminal_step` action and requires approval before each write.
 - `TerminalAdapterService` sends one line, waits for a bounded interval, captures one screen snapshot, and reports completion as `unknown`.
 - `BaseTerminalTabComponent` exposes `output$` and `getBufferSnapshot()`. Output chunks can signal updates; the xterm snapshot remains the readable-screen source.
-- The review buttons are clipped by the current sidebar layout. A local CSS fix is waiting for the next build and desktop acceptance, per the user's request.
+- The latest portable build makes the review buttons reachable in a short sidebar. The user confirmed the button is visible; clicking Continue and completing the local-shell path remain unverified.
 - Bastion SSH binding and the approved `hostname` command have been verified. Continue-after-review and local-shell acceptance remain open.
 
-Do not start the Phase 4 runtime implementation until the next portable build makes the review controls reachable and the user can complete the review flow. Phase 4 planning and interface definitions can proceed before that build.
+Phase 4 contract and coordinator work may proceed now that the review controls are reachable. Keep the event timeline and other UI-dependent acceptance work behind milestone 4.0 until Continue/End has been exercised on the portable build and the local-shell path is checked.
 
 ## Invariants
 
@@ -39,16 +41,19 @@ Do not start the Phase 4 runtime implementation until the next portable build ma
 
 ### 4.1 — define the task state and event contracts
 
-Add typed models before expanding UI behavior.
+Add typed models and capture the coordinator lifecycle before expanding UI behavior.
 
 - `Thread`: stable ID, created/updated timestamps, title, target reference, status, and last event ID.
 - `Turn`: a user goal or queued steering message, its source, and the events generated while processing it.
 - `Event`: append-only typed records such as user message, plan update, assistant text delta, approval requested/approved/rejected, terminal input sent, output observation, review result, state change, and error.
 - Keep `actionId` separate from `threadId` and `turnId` so a command can never be mistaken for a different action after refresh or recovery.
-- Define explicit states: `idle`, `planning`, `streaming`, `waitingApproval`, `executing`, `waitingReview`, `pausedDisconnected`, `completed`, and `failed`.
+- Define explicit states: `idle`, `planning`, `streaming`, `waitingApproval`, `executing`, `observing`, `waitingReview`, `pausedDisconnected`, `completed`, `failed`, and `cancelled`.
+- Represent `idle` as no active thread; lifecycle status values belong to task threads.
 - Centralize transitions in the coordinator/session store; UI components render state and do not independently infer command status.
+- The coordinator now records the goal, assistant responses, approval decisions, command submission, bounded/redacted screen observations, review decisions, errors, and lifecycle transitions on the active thread.
+- Reused action IDs are rejected from the task event history. Stop remains a model-response cancellation and does nothing while a PTY command is in flight; it never sends Ctrl+C.
 
-**Gate:** unit tests cover allowed transitions, stale-target rejection, duplicate action rejection, and serialization of actions on one PTY.
+**Gate:** current unit coverage exercises lifecycle transitions, the approved-command review cycle, the disconnected pause transition, and action-history lookup. CI verification must pass before the coordinator integration is treated as complete; PTY serialization remains enforced by the adapter.
 
 ### 4.2 — task/session manager
 
