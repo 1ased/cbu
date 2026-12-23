@@ -30,7 +30,9 @@ Updated: 2026-12-23
 - Follow-up desktop acceptance found the task composer disabled itself until a prompt existed, preventing prompt entry. The composer now remains editable while idle; task submission still checks binding, host label, model endpoint/name, API key, and prompt, with a hint for the first unmet requirement. Actions run `51092567722` passed; runtime retest is pending.
 - Remote HTTP model endpoints are now available through an explicit opt-in that defaults off and warns about unencrypted API keys and prompts. A URL-policy unit test covers HTTPS, loopback HTTP, opt-in remote HTTP, and credential/query rejection. The test passed in run `51105854860`; its portable artifact was incomplete due to the packaging regression recorded below.
 - Windows portable run `51105854860` appeared green but produced an incomplete package. Runtime DevTools showed the renderer could not load `tabby-local/dist/index.js`; the ZIP contains only 3 of 13 built-in plugin entry points. The Actions log identifies the earlier build failure: TypeScript TS2691 from compiling `tabby-agent/test/endpointPolicy.test.ts` as plugin source. The Windows PowerShell step did not check native command exit codes and continued to package the incomplete output.
-- The packaging regression is fixed by excluding `tabby-agent/test` from its plugin tsconfig. Windows CI now checks each native build/install exit code and verifies all built-in plugin entry points both before packaging and inside the portable ZIP. A corrected Actions build and runtime launch remain pending.
+- Packaging fix commit `4005c7c5` was pushed. Actions run `51120344852` passed and now checks build exit codes and every built-in plugin entry point in the portable ZIP. The corrected portable ZIP was downloaded to `dist/staging-51120344852`; all 13 plugin entries are present.
+- Runtime acceptance on the corrected portable reached the Welcome screen, and the user confirmed the Agent sidebar bound to the selected bastion SSH terminal. The approved `hostname` command ran successfully and its output appeared in the terminal. PTY completion remains conservatively `unknown` until the user reviews it.
+- The review buttons were clipped on a short sidebar because the panel root used `overflow: hidden`. A local CSS fix makes the panel vertically scrollable and lets chat content shrink. The user asked to defer building and validating this fix until the next version; the change remains uncommitted.
 
 ## User-confirmed constraints
 
@@ -43,9 +45,11 @@ Updated: 2026-12-23
 
 ## Immediate next work
 
-1. Push the packaging fix and rerun Actions; confirm all 13 plugin entry points are in the portable ZIP.
-2. Launch the corrected portable build with an isolated profile and verify that Tabby reaches its main window without touching the user's existing settings.
-3. After startup succeeds, test model setup, approved local commands, SSH, and the manually selected bastion host. Verify unknown-result review and tab-target locking.
+1. In the next build, verify the Agent sidebar scrolls and the review buttons remain reachable with long terminal snapshots and a short window.
+2. Confirm that reviewing the successful `hostname` result releases the pending state and permits the next approved step.
+3. Complete local-shell acceptance; SSH and the manually selected bastion host have been verified.
+4. Begin Phase 4 from `plan.md`: task sessions, event timeline, live output, and queued steering while a task is running.
+5. Follow the detailed sequence and gates in `phase-4-plan.md`; Phase 4 runtime implementation has not started.
 
 ## Local validation for the current change
 
@@ -56,4 +60,4 @@ Updated: 2026-12-23
 - Phase 2 PTY TypeScript, Angular compilation, SSH tests, unit tests, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50839677052`.
 - Phase 3 OpenAI model and approval code, Linux checks, typings, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50847840177`.
 - The endpoint policy test passes locally under Node's built-in TypeScript stripping. A ZIP smoke check against run `51105854860` correctly detects the 10 missing plugin entry points.
-- GUI testing on the Windows desktop, live model provider behavior, and PTY/bastion runtime behavior: not yet performed.
+- Desktop acceptance verified that the corrected portable reaches the Agent sidebar, binds to the manually selected bastion SSH terminal, and runs `hostname`. The review action remains unverified because the current build clips its buttons; the CSS fix is local and unbuilt. Local-shell acceptance and the next command after review remain pending.

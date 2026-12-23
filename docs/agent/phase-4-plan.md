@@ -1,0 +1,106 @@
+# Phase 4 detailed implementation plan
+
+Updated: 2026-12-23
+
+## Goal
+
+Give Tabby Agent a Codex-inspired task experience: distinct sessions, a readable event timeline, live terminal observations, and queued user steering while work is in progress. The bound PTY and current approval rules remain the execution boundary.
+
+## Current baseline and prerequisites
+
+- The model loop currently exposes one `terminal_step` action and requires approval before each write.
+- `TerminalAdapterService` sends one line, waits for a bounded interval, captures one screen snapshot, and reports completion as `unknown`.
+- `BaseTerminalTabComponent` exposes `output$` and `getBufferSnapshot()`. Output chunks can signal updates; the xterm snapshot remains the readable-screen source.
+- The review buttons are clipped by the current sidebar layout. A local CSS fix is waiting for the next build and desktop acceptance, per the user's request.
+- Bastion SSH binding and the approved `hostname` command have been verified. Continue-after-review and local-shell acceptance remain open.
+
+Do not start the Phase 4 runtime implementation until the next portable build makes the review controls reachable and the user can complete the review flow. Phase 4 planning and interface definitions can proceed before that build.
+
+## Invariants
+
+- A task stays bound to its captured terminal component, session identity, and session generation.
+- Switching a tab or Agent thread never changes a task's target.
+- User messages are Agent steering, never bytes sent to the PTY.
+- A PTY command already approved and sent is immutable. Steering received during execution waits for the review checkpoint.
+- New steering received while an approval card is pending makes that proposal stale; it must be re-evaluated before approval.
+- The terminal remains the source of truth for raw output. The Agent timeline receives bounded, redacted observations.
+- Unknown outcomes remain paused and are never automatically retried.
+- The first release continues to require explicit approval for every terminal command.
+
+## Milestones
+
+### 4.0 — close the current acceptance gaps
+
+- Verify that the next portable build keeps the review actions reachable in a short sidebar with a long screen snapshot.
+- Confirm that reviewing the successful `hostname` output releases the pending state and permits the next model step without replaying the command.
+- Complete the local-shell acceptance path.
+
+**Gate:** the user can inspect, continue, or end an unknown-result review from the sidebar.
+
+### 4.1 — define the task state and event contracts
+
+Add typed models before expanding UI behavior.
+
+- `Thread`: stable ID, created/updated timestamps, title, target reference, status, and last event ID.
+- `Turn`: a user goal or queued steering message, its source, and the events generated while processing it.
+- `Event`: append-only typed records such as user message, plan update, assistant text delta, approval requested/approved/rejected, terminal input sent, output observation, review result, state change, and error.
+- Keep `actionId` separate from `threadId` and `turnId` so a command can never be mistaken for a different action after refresh or recovery.
+- Define explicit states: `idle`, `planning`, `streaming`, `waitingApproval`, `executing`, `waitingReview`, `pausedDisconnected`, `completed`, and `failed`.
+- Centralize transitions in the coordinator/session store; UI components render state and do not independently infer command status.
+
+**Gate:** unit tests cover allowed transitions, stale-target rejection, duplicate action rejection, and serialization of actions on one PTY.
+
+### 4.2 — task/session manager
+
+- Add a session list showing each task's title, target tab/label, current status, and last activity.
+- Support creating a task from the focused terminal, switching among existing Agent threads, renaming, and archiving.
+- Persist thread metadata and compact event history with a versioned schema. Store only bounded/redacted terminal observations; do not persist API keys or raw PTY scrollback.
+- Bind a thread to its original session generation. If that target disconnects or is replaced, mark the thread paused and require explicit rebinding.
+- Keep persistence and cross-restart recovery conservative: restoring a thread never replays pending or unknown actions.
+
+**Gate:** two tasks bound to different tabs can be switched without retargeting either task; a stale or disconnected task cannot submit a command.
+
+### 4.3 — event timeline and live output
+
+- Render assistant updates, plan/status changes, approval cards, terminal actions, output observations, and review decisions as a chronological timeline.
+- Subscribe to `output$` for activity signals. Coalesce high-rate chunks and capture bounded xterm snapshots instead of rendering raw ANSI/control sequences as chat text.
+- Show the command, target, elapsed time, recent output, and state in a compact command card. Keep long output collapsed/scrollable and provide a clear link or cue to inspect the left terminal.
+- Handle redraw-heavy output, ANSI formatting, login banners, and alternate-screen applications without copying unbounded history into the model context.
+- Keep the active terminal view authoritative when side-panel summaries differ from the visible screen.
+
+**Gate:** tests cover bursty output, repeated screen redraws, alternate-screen snapshots, output truncation, and redaction; no duplicate full-screen dumps are added for every chunk.
+
+### 4.4 — steering while a task is running
+
+- Keep the composer editable while the model is thinking or the task is active.
+- During model generation, accept a steering message into a visible queue without cancelling the active request. Apply it at the next safe model checkpoint.
+- If the current response proposes a command and queued steering arrived before approval, mark that proposal stale and regenerate the proposal with the new instruction. Do not expose the stale proposal for approval.
+- During PTY execution, queue steering and label it as waiting. Do not alter the approved command or send the message to the shell.
+- At `waitingReview`, preserve the review gate. The user must resolve the command result before another terminal step begins.
+- Distinguish `Stop response`, `End task`, and `Interrupt terminal command`. The first two never send Ctrl+C. Terminal interruption is a separate explicit action and must show the bound target and process risk.
+- Show whether queued steering is waiting, being applied, or incorporated into the latest model request.
+
+**Gate:** a steering message during model generation does not cancel the request; a message during PTY execution does not write to the shell; stale proposals cannot be approved; no second PTY action starts before the current review is resolved.
+
+### 4.5 — integration and usability pass
+
+- Verify thread switching, resizing, sidebar left/right placement, long timelines, short window heights, and nested terminal-snapshot scrolling.
+- Test user typing in the terminal while output is streaming; surface the handoff and avoid attributing manual output to an Agent command.
+- Verify that archived or disconnected threads do not capture a newly focused terminal implicitly.
+- Add focused coordinator, session-store, event-reducer, and queue tests before producing a Windows portable build.
+
+**Phase 4 acceptance:** a user can keep multiple Agent threads, watch bounded live progress, steer a running task without interrupting it, and safely resume only the exact still-valid terminal target.
+
+## Deferred to Phase 5
+
+- Shell integration and reliable prompt/exit-status signals for supported local and SSH shells. Unsupported shells, menus, password prompts, and ambiguous results keep the `unknown` fallback.
+- Automatic context compaction that preserves the goal, target, decisions, action IDs, and unresolved review state.
+- On-demand `SKILL.md` workflows with prerequisites, expected evidence, and stop conditions. Skills still use the same terminal action and approval flow.
+- Move model and Agent settings to Tabby Settings, store keys in Vault where available, and follow Tabby's locale with an optional language override.
+- Complete cross-restart/disconnect recovery and audit retention policy.
+
+## Deferred beyond Phase 5
+
+- Explicit multi-terminal tasks and parallel read-only investigations, each with a distinct target binding.
+- Reusable team workflows, resumable jobs, or scheduled automation with separate unattended permissions and audit controls.
+- Broader MCP/tool catalogues or child-agent orchestration only when measured workflows require them.

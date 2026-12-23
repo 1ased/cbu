@@ -116,7 +116,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
     `,
     styles: [`
         :host { display: block; width: 100%; height: 100%; color: var(--theme-fg); }
-        .agent-panel { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; }
+        .agent-panel { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; }
         .agent-target-card, .agent-settings { flex: 0 0 auto; padding: 12px; border-bottom: 1px solid var(--theme-secondary); }
         .agent-section-title { margin-bottom: 8px; font-weight: 600; }
         .agent-candidate, .agent-bound-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -132,7 +132,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-insecure-setting input { margin: 0; }
         .agent-insecure-warning { color: var(--bs-warning); font-size: 12px; }
         .agent-settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-        .agent-chat { flex: 1 1 auto; min-height: 80px; overflow: auto; padding: 10px; }
+        .agent-chat { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px; }
         .agent-empty-state { padding: 18px 8px; color: var(--theme-fg-more-2); text-align: center; }
         .agent-message, .agent-streaming { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
         .agent-message-user { background: var(--theme-primary); color: var(--theme-primary-fg, var(--theme-fg)); }

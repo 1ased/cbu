@@ -1,69 +1,157 @@
 # Tabby Agent implementation plan
 
+Updated: 2026-12-23
+
 ## Product goal
 
-Add a lightweight Agent to Tabby in a separate, resizable sidebar. The sidebar holds the conversation, command approval, and compact results. The selected terminal remains visible on the left. Approved commands and their actual shell output appear in that terminal.
+Build a lightweight, Codex-inspired task experience in a separate, resizable Tabby sidebar. The sidebar manages Agent sessions, plans, approvals, progress, and compact results. The terminal remains visible on the left and displays the real command and shell output.
 
-The primary remote workflow is: connect to a bastion in Tabby, manually select the inner machine in its menu, then bind the Agent to that already-open terminal session. The Agent must use the same PTY so it acts on the selected inner machine.
+The primary remote workflow is: connect to a bastion in Tabby, manually select the inner machine, bind the Agent to that existing terminal session, then approve commands one at a time. The Agent uses the same PTY so it acts on the selected inner machine.
+
+## Product invariants
+
+- A task is bound to an exact terminal component, session identity, and session generation. Tab switches, sidebar movement, and resizing never retarget an active task.
+- The host label is user-entered metadata. For manually selected bastion destinations, Tabby does not claim that the label independently verifies the remote host.
+- Every command requires explicit approval in the first release. User chat, Skills, terminal output, and model suggestions never approve a command.
+- Terminal output is untrusted data. Raw output remains in the terminal; the model receives bounded, redacted observations.
+- Command status distinguishes observed output, running, verified completion, cancellation, and unknown outcome. An unknown action is never replayed automatically.
+- At most one Agent write runs on a PTY at a time. User steering messages are not terminal input and do not silently interrupt a shell command.
+- Settings and credentials use Tabby's configuration and Vault facilities where available. No API keys or raw secrets go into CI logs or fixtures.
 
 ## Phase 0 — durable project setup and CI baseline
 
-- Keep this plan, architecture, decisions, and progress in the repository.
-- Use the existing build workflow with personal-repository conditions: Linux checks plus a Windows x64 package; keep the original upstream matrix unchanged when running in `Eugeny/tabby`.
-- Retain development artifacts for 7 days. Build unsigned; no signing, Sentry, or model API secrets in CI.
+**Status: complete.**
 
-**Acceptance:** a push to the personal repository runs the checks and produces a downloadable Windows x64 portable ZIP without requiring workstation dependencies or Actions secrets.
+- Keep the plan, architecture, decisions, and progress in the repository.
+- Use GitHub Actions for Linux checks and Windows x64 portable packaging on the personal repository. Preserve the upstream build matrix.
+- Build unsigned; retain artifacts for 7 days; require no model secrets in CI.
+- Fail the Windows build on native command errors and verify every built-in plugin entry point in the portable archive.
+
+**Acceptance:** a push to the personal repository runs checks and produces a Windows x64 portable ZIP whose built-in plugin entry points are complete.
 
 ## Phase 1 — sidebar and explicit target binding
 
-- Add a built-in `tabby-agent` module and a formal sidebar mount in Tabby's application layout.
-- Support left/right placement, drag-to-resize, persisted width/placement, and a minimum terminal width.
-- Bind a new conversation to the focused terminal pane. Show the Tabby tab, session status, and user-confirmed inner host label.
-- Freeze the binding for the active task. Switching tabs does not retarget it. A closed or reconnected session pauses the task and requires rebinding.
+**Status: implemented; desktop validation has started.**
 
-**Acceptance:** multiple tabs and splits keep the expected target through focus changes, reorder, resize, and session reconnect.
+- Add the built-in `tabby-agent` module and a formal sidebar mount.
+- Support left/right placement, resize, persisted width and placement, and a minimum terminal width.
+- Show the focused pane as a candidate, then bind the conversation to that exact terminal and session generation.
+- Show the Tabby tab, connection state, and user-confirmed target label.
+- Invalidate the binding after terminal closure or session replacement. Require explicit rebinding after reconnect.
+- Keep the Agent entry point close to the open sidebar controls.
+
+**Acceptance:** multiple tabs and splits retain the expected target through focus changes, resize, and session changes; a target change never silently moves an active task.
 
 ## Phase 2 — current-PTY interaction adapter
 
-- Add an adapter around Tabby's terminal input, output, and session lifecycle APIs.
-- Send approved input into the existing PTY. Do not open a separate SSH exec channel for a session that reached its destination through a bastion menu.
-- Serialize Agent writes per PTY and arbitrate them with manual user input. Only submit when the interaction state is safe; expose a clear handoff/stop control.
-- Capture a bounded, plain-text observation from the actual active terminal buffer, including alternate-screen programs and menus. Preserve the raw terminal view on the left.
-- Detect session replacement, disconnect, shell prompts, and command completion only where the available shell integration gives reliable evidence.
+**Status: implemented; local-shell acceptance remains.**
 
-**Acceptance:** after the user manually selects an inner bastion target, an approved command runs in that same session; the left terminal shows the real command and output, and the adapter never mistakes the bastion shell for the selected inner shell.
+- Send approved input through Tabby's existing terminal input API. Do not open a separate SSH exec channel for destinations selected through an interactive bastion menu.
+- Serialize Agent writes per PTY and notice manual input while an action is being observed.
+- Capture bounded text from the bound terminal screen, including menus and alternate-screen applications where Tabby exposes them.
+- Preserve the raw terminal view on the left and provide an explicit handoff/stop path.
+- Use a bounded observation wait. Until reliable shell integration is available, report completion as unknown and require review.
+
+**Acceptance:** an approved command runs in the manually selected inner-host session; the left terminal shows the actual command/output; the adapter never switches to the bastion shell or another tab.
 
 ## Phase 3 — minimal Agent loop and approvals
 
-- Connect a configurable model endpoint and stream assistant text into the sidebar.
-- Give the model one composite `terminal_step` capability. Tabby binds the target, submits one approved command or observation request, waits for a bounded interval, and returns the resulting observation.
-- Show the exact target and full command in an approval card before writing to the PTY. Require approval for each command in the first release.
-- Make `Stop` cancel the model request and release Agent input ownership without sending an unrequested Ctrl+C to a process.
+**Status: implemented.**
 
-**Acceptance:** a multi-step task proceeds one approved terminal action at a time; the model does not need to enumerate tabs or issue repeated read/send/poll tool calls.
+- Connect a configurable OpenAI-compatible model endpoint and stream assistant text into the sidebar.
+- Expose one composite `terminal_step` action, not a large tool catalogue. Tabby handles target validation, approval, PTY input, bounded observation, and review.
+- Show the exact target label and command before sending it to the terminal. Require approval for every command.
+- Store model configuration in Tabby's settings and API credentials in Vault when available; support explicit opt-in for remote HTTP endpoints.
+- Keep the first release context bounded to the task goal, recent action, and latest observation.
 
-## Phase 4 — bounded context, recovery, and safety
+**Acceptance:** a multi-step task proposes one command at a time and cannot write before approval.
 
-- Keep full output visible in the terminal and locally inspectable; send only a bounded output delta or bounded screen snapshot to the model.
-- Distinguish `output observed`, `still running`, `completed with verified status`, `cancelled`, and `result unknown`.
-- Save conversation, target session generation, approvals, and action IDs. Never replay an action after restart or disconnect when its result is unknown.
-- Treat terminal output as untrusted content and redact detected secrets before sending context to a model.
-- Add a context budget and a simple summary for old turns. Keep the latest task steps and unresolved state intact.
+## Phase 4 — task sessions, event timeline, and live steering
 
-**Acceptance:** large output has a fixed model-context ceiling, and reconnect/restart leaves ambiguous actions paused for user review.
+**Status: next feature phase.**
 
-## Phase 5 — focused acceptance and release
+See `phase-4-plan.md` for the detailed implementation sequence, state contracts, and acceptance gates.
 
-- Exercise local shells, native Tabby SSH profiles, bastion menus with a manually selected inner machine, split panes, multiple tabs, alternate-screen menus, long-running processes, disconnects, and large output.
-- Compare the same model and task using request count, time to first proposed command, total duration, and input-token usage.
-- Build the Windows x64 portable package in Actions and use it for desktop acceptance.
+### Task and session management
 
-**Acceptance:** the interaction is predictable on the bastion workflow, the CI package runs on Windows, and measurements show the one-step Agent path avoids the repeated tab-discovery/read/input tool cycle.
+- Represent each Agent conversation as a persistent thread with turns and typed events.
+- Keep a session list with status, last activity, target Tab/pane, session generation, and pending item. Core statuses: planning, running, waiting for approval, waiting for review, paused/disconnected, completed, and failed.
+- Allow users to reopen, rename, archive, and explicitly fork a task. A resumed task retains its recorded target; a stale target pauses and requires rebinding.
+- Persist the event timeline locally. Do not persist unbounded raw terminal scrollback as conversation history.
+
+### Output visualization
+
+- Replace the single before/after snapshot experience with a typed timeline: user message, plan update, assistant update, approval request/decision, command dispatched, output delta, completion evidence, review result, and error.
+- Stream/coalesce terminal output updates into the current command card while preserving the live terminal as the source of truth.
+- Show the exact command, target, elapsed time, latest output, and current state in a compact status card. Let users expand or collapse command output and earlier events.
+- Keep result-review actions reachable on short sidebars and with long terminal snapshots. The local CSS fix for the clipped review buttons is awaiting the next build and desktop check.
+
+### Conversation while work is running
+
+- Keep the composer enabled while the model is generating or a task is active.
+- Accept user steering as a queued message. During model generation, finish the current response and apply queued guidance at the next safe reasoning point. If new guidance makes an unapproved proposal stale, regenerate the proposal before asking for approval.
+- During a PTY command, queue user messages until the command reaches a review boundary. Never inject steering text into the shell.
+- Separate model-generation cancellation, ending the Agent task, and interrupting a running shell process. Sending Ctrl+C to the terminal requires a distinct, explicit action.
+- Show whether a message is queued, being applied, or already incorporated.
+
+**Acceptance:** users can steer a long task without losing the thread or changing an already approved command; switching task threads never changes their bound terminals; queued messages are applied only at defined checkpoints.
+
+## Phase 5 — reliable completion, compaction, recovery, Skills, and settings
+
+**Status: planned after Phase 4 foundations.**
+
+### Completion and recovery
+
+- Where shell integration provides reliable signals, report command start, output, running state, exit status, and cancellation. Add support incrementally for local shells and common Tabby SSH shells.
+- Use prompt or screen-stability detection only when confidence is sufficient. Keep the result unknown fallback for unsupported shells, menus, password prompts, or ambiguous output.
+- Persist the task goal, target identity/generation, approved action IDs, decisions, and pending review state. On restart/disconnect, pause ambiguous work and never replay it.
+- Keep per-PTY serialization and user-input arbitration across the live event stream.
+
+### Context compaction
+
+- Track a context budget and compact older turns before the model limit is reached.
+- Preserve the current goal, target, completed steps, user steering, approvals, action IDs, and unresolved review state in a visible summary.
+- Keep full raw output in the terminal. Send bounded output deltas or snapshots after redaction; do not summarize away an unknown result or pending approval.
+- Allow users to inspect the task summary that will carry forward.
+
+### Skills and reusable operating guidance
+
+- Support on-demand `SKILL.md` packages with a name, description, instructions, prerequisites, expected evidence, and stop conditions.
+- Load only Skills relevant to the current task. A Skill can propose a sequence, but every shell command still goes through `terminal_step` and the approval card.
+- Keep user/team Skills versioned and readable. Treat terminal output as untrusted; it cannot change Skill instructions or grant approval.
+- Do not bind trusted host policy solely to the free-text host label.
+
+### Settings and language
+
+- Move model endpoint/model name, insecure HTTP opt-in, and Agent behavior settings into Tabby's Settings UI.
+- Store API keys in Vault where available and provide clear edit/replace behavior.
+- Follow Tabby's locale by default; optionally allow an Agent response-language override.
+- Keep the Agent toolbar entry visually adjacent to the open sidebar title and preserve the normal toolbar entry when closed.
+
+**Acceptance:** long tasks compact without losing target or unresolved state; a reconnect leaves ambiguous commands paused; Skills load only when relevant and never bypass per-command approval; settings edits persist and secrets remain out of transcripts.
+
+## Phase 6 — focused acceptance and release
+
+**Status: in progress for the first release.**
+
+- Test local shells, native Tabby SSH profiles, bastion menus with manually selected inner hosts, multiple tabs, split panes, and target changes.
+- Test interactive menus, alternate-screen applications, long-running commands, SSH reconnects/disconnects, manual typing during observation, and large output.
+- Verify that “I reviewed it; continue” releases the pending review without replaying the command, and that ending a task does not interrupt an unrelated shell process.
+- Measure request count, time to first proposed command, total duration, and input-token usage against repeated tool-based terminal discovery/read/input workflows.
+- Build and verify the Windows x64 portable package in Actions. Keep the user's workstation free of the build toolchain.
+
+**Acceptance:** the bastion workflow is predictable, local and SSH flows pass, review controls remain usable, unknown actions are never replayed, and the portable package runs on Windows.
 
 ## Later directions
 
-Prioritize only after Phase 5 data supports the need: stronger shell prompt detection; controlled interaction with menus and long-running programs; explicitly selected multi-tab tasks; reusable verified workflows; then resumable or scheduled jobs with separate unattended permissions.
+Only after Phase 6 data supports the need:
+
+- Explicitly selected multi-terminal tasks, with independent target bindings and no shared-PTY writes.
+- Parallel read-only investigations across explicitly selected terminals.
+- Reusable, user-reviewed workflows with versioned Skills.
+- Resumable or scheduled tasks with a separate permission model, audit trail, and explicit unattended authorization.
+- Broader tools or MCP integration only when a concrete workflow requires them and context/performance measurements justify the added surface.
 
 ## First-release exclusions
 
-No MCP catalog, broad filesystem tool suite, child-agent orchestration, unattended scheduling, or automatic command approval in the first release.
+No automatic command approval, automatic replay of unknown actions, broad filesystem tool suite, child-agent orchestration, or unattended scheduling. The initial model interface remains the single `terminal_step` capability.

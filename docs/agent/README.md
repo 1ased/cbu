@@ -5,9 +5,10 @@ These files are the durable project record for the embedded Tabby Agent work. Us
 ## Read first
 
 1. `plan.md` — phases and acceptance criteria.
-2. `architecture.md` — component boundaries and terminal interaction flow.
-3. `decisions.md` — settled product and implementation choices.
-4. `progress.md` — current checkpoint and next task.
+2. `phase-4-plan.md` — detailed task breakdown for session management, timeline, live output, and steering.
+3. `architecture.md` — component boundaries and terminal interaction flow.
+4. `decisions.md` — settled product and implementation choices.
+5. `progress.md` — current checkpoint and next task.
 
 ## Session handoff
 
