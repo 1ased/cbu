@@ -101,19 +101,89 @@ export type AgentTaskEvent =
     | AgentTaskStatusChangedEvent
     | AgentTaskErrorEvent
 
+export interface AgentTaskThreadStartedInput {
+    type: 'threadStarted'
+    goal: string
+}
+
+export interface AgentTaskUserMessageInput {
+    type: 'userMessage'
+    text: string
+}
+
+export interface AgentTaskAssistantMessageInput {
+    type: 'assistantMessage'
+    text: string
+}
+
+export interface AgentTaskAssistantDeltaInput {
+    type: 'assistantDelta'
+    text: string
+}
+
+export interface AgentTaskPlanUpdatedInput {
+    type: 'planUpdated'
+    summary: string
+}
+
+export interface AgentTaskApprovalRequestedInput {
+    type: 'approvalRequested'
+    actionId: string
+    command: string
+    targetLabel: string
+}
+
+export interface AgentTaskApprovalResolvedInput {
+    type: 'approvalResolved'
+    actionId: string
+    decision: 'approved'|'rejected'
+}
+
+export interface AgentTaskCommandSentInput {
+    type: 'commandSent'
+    actionId: string
+    command: string
+}
+
+export interface AgentTaskOutputObservedInput {
+    type: 'outputObserved'
+    actionId: string
+    completion: 'running'|'completed'|'cancelled'|'unknown'
+    outputChanged: boolean
+    manualInputDetected: boolean
+    submissionError: boolean
+    snapshot: string|null
+}
+
+export interface AgentTaskReviewResolvedInput {
+    type: 'reviewResolved'
+    actionId: string
+    decision: 'continue'|'end'
+}
+
+export interface AgentTaskStatusChangedInput {
+    type: 'statusChanged'
+    status: AgentTaskStatus
+}
+
+export interface AgentTaskErrorInput {
+    type: 'error'
+    message: string
+}
+
 export type AgentTaskEventInput =
-    | Omit<AgentTaskThreadStartedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskUserMessageEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskAssistantMessageEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskAssistantDeltaEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskPlanUpdatedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskApprovalRequestedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskApprovalResolvedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskCommandSentEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskOutputObservedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskReviewResolvedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskStatusChangedEvent, keyof AgentTaskEventMetadata>
-    | Omit<AgentTaskErrorEvent, keyof AgentTaskEventMetadata>
+    | AgentTaskThreadStartedInput
+    | AgentTaskUserMessageInput
+    | AgentTaskAssistantMessageInput
+    | AgentTaskAssistantDeltaInput
+    | AgentTaskPlanUpdatedInput
+    | AgentTaskApprovalRequestedInput
+    | AgentTaskApprovalResolvedInput
+    | AgentTaskCommandSentInput
+    | AgentTaskOutputObservedInput
+    | AgentTaskReviewResolvedInput
+    | AgentTaskStatusChangedInput
+    | AgentTaskErrorInput
 
 export function createAgentTaskEvent (metadata: AgentTaskEventMetadata, input: AgentTaskEventInput): AgentTaskEvent {
     return { ...input, ...metadata } as AgentTaskEvent
