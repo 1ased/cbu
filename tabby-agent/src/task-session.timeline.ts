@@ -1,0 +1,81 @@
+import type { AgentTaskEvent } from './task-session.model'
+
+export interface AgentTimelineItem {
+    id: string
+    timestamp: number
+    kind: 'user'|'assistant'|'command'|'observation'|'status'|'error'
+    title: string
+    text?: string
+    command?: string
+    snapshot?: string
+}
+
+export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimelineItem[] {
+    return events.map((event): AgentTimelineItem => {
+        switch (event.type) {
+            case 'threadStarted':
+                return { id: event.id, timestamp: event.timestamp, kind: 'status', title: 'Task started' }
+            case 'userMessage':
+                return { id: event.id, timestamp: event.timestamp, kind: 'user', title: 'You', text: event.text }
+            case 'assistantMessage':
+            case 'assistantDelta':
+                return { id: event.id, timestamp: event.timestamp, kind: 'assistant', title: 'Agent', text: event.text }
+            case 'planUpdated':
+                return { id: event.id, timestamp: event.timestamp, kind: 'status', title: 'Plan updated', text: event.summary }
+            case 'approvalRequested':
+                return {
+                    id: event.id,
+                    timestamp: event.timestamp,
+                    kind: 'command',
+                    title: `Command proposed for ${event.targetLabel}`,
+                    command: event.command,
+                }
+            case 'approvalResolved':
+                return {
+                    id: event.id,
+                    timestamp: event.timestamp,
+                    kind: 'status',
+                    title: event.decision === 'approved' ? 'Command approved' : 'Command rejected',
+                    text: `Action ${event.actionId}`,
+                }
+            case 'commandSent':
+                return {
+                    id: event.id,
+                    timestamp: event.timestamp,
+                    kind: 'command',
+                    title: 'Command sent to terminal',
+                    command: event.command,
+                }
+            case 'outputObserved':
+                return {
+                    id: event.id,
+                    timestamp: event.timestamp,
+                    kind: 'observation',
+                    title: `Terminal result: ${event.completion}`,
+                    text: [
+                        event.outputChanged ? 'The visible screen changed.' : 'No visible screen change was detected.',
+                        event.manualInputDetected ? 'Manual keyboard input was detected.' : '',
+                        event.submissionError ? 'Tabby reported a terminal input error.' : '',
+                    ].filter(Boolean).join(' '),
+                    snapshot: event.snapshot ?? undefined,
+                }
+            case 'reviewResolved':
+                return {
+                    id: event.id,
+                    timestamp: event.timestamp,
+                    kind: 'status',
+                    title: event.decision === 'continue' ? 'Review resolved; continuing' : 'Task ended after review',
+                    text: `Action ${event.actionId}`,
+                }
+            case 'statusChanged':
+                return {
+                    id: event.id,
+                    timestamp: event.timestamp,
+                    kind: 'status',
+                    title: `Status: ${event.status}`,
+                }
+            case 'error':
+                return { id: event.id, timestamp: event.timestamp, kind: 'error', title: 'Error', text: event.message }
+        }
+    })
+}

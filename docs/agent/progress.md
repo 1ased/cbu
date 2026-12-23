@@ -32,9 +32,11 @@ Updated: 2026-12-23
 - Windows portable run `51105854860` appeared green but produced an incomplete package. Runtime DevTools showed the renderer could not load `tabby-local/dist/index.js`; the ZIP contains only 3 of 13 built-in plugin entry points. The Actions log identifies the earlier build failure: TypeScript TS2691 from compiling `tabby-agent/test/endpointPolicy.test.ts` as plugin source. The Windows PowerShell step did not check native command exit codes and continued to package the incomplete output.
 - Packaging fix commit `4005c7c5` was pushed. Actions run `51120344852` passed and now checks build exit codes and every built-in plugin entry point in the portable ZIP. The corrected portable ZIP was downloaded to `dist/staging-51120344852`; all 13 plugin entries are present.
 - Runtime acceptance on the corrected portable reached the Welcome screen, and the user confirmed the Agent sidebar bound to the selected bastion SSH terminal. The approved `hostname` command ran successfully and its output appeared in the terminal. PTY completion remains conservatively `unknown` until the user reviews it.
-- The review buttons were clipped on a short sidebar because the panel root used `overflow: hidden`. Commit `5e3aeffe` makes the panel vertically scrollable and lets chat content shrink. Actions run `51343975286` passed, including the portable entry-point check. The portable was extracted to `dist/windows-portable-x64-latest`, verified to contain all 13 plugin entry points, and is now the only item retained in `dist`; no installer was downloaded. The user confirmed the review button is visible; clicking it to verify the pending-state transition remains open.
-- Phase 4 milestone 4.1 started with typed task-thread/event/status contracts in `tabby-agent/src/task-session.model.ts`; focused tests cover creation, append/idempotency, action lookup, and lifecycle transitions. The coordinator wiring is now in progress; the sidebar timeline and session list remain for the next slice.
-- Phase 4 coordinator integration now attaches an in-memory thread to coordinator state and records assistant replies, approval decisions, command submission, redacted terminal observations, review decisions, errors, and lifecycle transitions. Reused action IDs are rejected from the thread event history. Stop does not send Ctrl+C and is ignored during an in-flight PTY action so the review checkpoint cannot be lost. Model and coordinator changes are awaiting the focused local test and GitHub Actions checks.
+- The review buttons were clipped on a short sidebar because the panel root used `overflow: hidden`. Commit `5e3aeffe` makes the panel vertically scrollable and lets chat content shrink. Actions run `51343975286` passed. The user later verified binding, approval, Continue/End review actions, and local-shell use with no issues.
+- Phase 4.0 acceptance is complete. Continue-after-review clears the pending review without replaying the command, and the local-shell acceptance path passed.
+- Phase 4.1 thread/event contracts and coordinator integration are pushed in commits `c14b24bf`, `b85767bc`, and `5a891496`. Actions run `51362610705` passed SSH tests, unit tests, typings, lint, the Windows x64 build, and verification of all 13 portable built-in plugin entry points.
+- The portable artifact from run `51362610705` is extracted to `dist/windows-portable-x64-latest`; it is the only item retained in `dist`. The installer was not downloaded.
+- The first Phase 4.3 timeline slice is in progress: typed task events are projected into user/Agent messages, command proposals and sends, terminal observations, review decisions, and status cards. Long redacted screen snapshots are collapsed. Unit tests cover timeline projection; UI/template validation is pending Actions.
 
 ## User-confirmed constraints
 
@@ -47,10 +49,9 @@ Updated: 2026-12-23
 
 ## Immediate next work
 
-1. Confirm that clicking the visible review button after `hostname` clears the pending state and permits the next approved step.
-2. Verify the current coordinator/event slice with focused tests, CI typings, lint, and portable build.
-3. Build the event timeline and session list on coordinator events; preserve exact target bindings when switching threads.
-4. Add queued steering at safe checkpoints, then complete local-shell acceptance.
+1. Verify the event timeline UI and portable build in Actions.
+2. Build the task/session list and thread switching while preserving each thread's exact terminal binding.
+3. Add coalesced terminal output observation and queued steering at safe model checkpoints.
 
 ## Local validation for the current change
 
@@ -62,4 +63,5 @@ Updated: 2026-12-23
 - Phase 3 OpenAI model and approval code, Linux checks, typings, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50847840177`.
 - The endpoint policy test passes locally under Node's built-in TypeScript stripping. A ZIP smoke check against run `51105854860` correctly detects the 10 missing plugin entry points.
 - Eight task-session model tests pass locally under Node's built-in TypeScript stripping; they cover turns, event ordering/ID checks, full approval-review transitions, and the disconnected pause transition.
-- Desktop acceptance verified that the corrected portable reaches the Agent sidebar, binds to the manually selected bastion SSH terminal, and runs `hostname`. The updated build includes the scroll fix and the user confirmed the review button is visible; continue-after-review and local-shell acceptance remain pending.
+- Three timeline projection tests and eight task-session model tests pass locally under Node's built-in TypeScript stripping.
+- Desktop acceptance verified the corrected portable, manual bastion host selection, `hostname`, Continue/End review flow, and local-shell acceptance. The user reported no issues.

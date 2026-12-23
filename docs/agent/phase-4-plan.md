@@ -2,7 +2,7 @@
 
 Updated: 2026-12-23
 
-Status: in progress — milestone 4.1 thread/event contracts and coordinator event capture are in the working tree; CI verification is pending.
+Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice is in progress.
 
 ## Goal
 
@@ -13,10 +13,10 @@ Give Tabby Agent a Codex-inspired task experience: distinct sessions, a readable
 - The model loop currently exposes one `terminal_step` action and requires approval before each write.
 - `TerminalAdapterService` sends one line, waits for a bounded interval, captures one screen snapshot, and reports completion as `unknown`.
 - `BaseTerminalTabComponent` exposes `output$` and `getBufferSnapshot()`. Output chunks can signal updates; the xterm snapshot remains the readable-screen source.
-- The latest portable build makes the review buttons reachable in a short sidebar. The user confirmed the button is visible; clicking Continue and completing the local-shell path remain unverified.
-- Bastion SSH binding and the approved `hostname` command have been verified. Continue-after-review and local-shell acceptance remain open.
+- The latest portable build makes the review buttons reachable in a short sidebar. The user verified binding, command approval, Continue/End review actions, and local-shell use with no issues.
+- Bastion SSH binding and the approved `hostname` command are verified, including continuing after review without replaying the command.
 
-Phase 4 contract and coordinator work may proceed now that the review controls are reachable. Keep the event timeline and other UI-dependent acceptance work behind milestone 4.0 until Continue/End has been exercised on the portable build and the local-shell path is checked.
+Phase 4 contract and coordinator work may proceed. Milestone 4.0 is accepted; continue UI and session work against the tested portable baseline.
 
 ## Invariants
 
@@ -53,7 +53,7 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 - The coordinator now records the goal, assistant responses, approval decisions, command submission, bounded/redacted screen observations, review decisions, errors, and lifecycle transitions on the active thread.
 - Reused action IDs are rejected from the task event history. Stop remains a model-response cancellation and does nothing while a PTY command is in flight; it never sends Ctrl+C.
 
-**Gate:** current unit coverage exercises lifecycle transitions, the approved-command review cycle, the disconnected pause transition, and action-history lookup. CI verification must pass before the coordinator integration is treated as complete; PTY serialization remains enforced by the adapter.
+**Gate:** passed in Actions run `51362610705`; unit coverage exercises lifecycle transitions, the approved-command review cycle, the disconnected pause transition, and action-history lookup. PTY serialization remains enforced by the adapter.
 
 ### 4.2 — task/session manager
 
@@ -68,6 +68,7 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 ### 4.3 — event timeline and live output
 
 - Render assistant updates, plan/status changes, approval cards, terminal actions, output observations, and review decisions as a chronological timeline.
+- The sidebar now renders the coordinator's typed thread events as timeline cards. Terminal snapshots are redacted before recording and collapsed in the timeline; the original terminal remains visible on the left.
 - Subscribe to `output$` for activity signals. Coalesce high-rate chunks and capture bounded xterm snapshots instead of rendering raw ANSI/control sequences as chat text.
 - Show the command, target, elapsed time, recent output, and state in a compact command card. Keep long output collapsed/scrollable and provide a clear link or cue to inspect the left terminal.
 - Handle redraw-heavy output, ANSI formatting, login banners, and alternate-screen applications without copying unbounded history into the model context.

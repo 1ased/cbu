@@ -2,8 +2,9 @@ import { Component, ElementRef, ViewChild } from '@angular/core'
 import { Subscription } from 'rxjs'
 import { AppService, BaseComponent, BaseTabComponent, ConfigService, SplitTabComponent, VaultService } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
-import { AgentCoordinatorService, AgentCoordinatorState, AgentDisplayMessage } from './coordinator.service'
+import { AgentCoordinatorService, AgentCoordinatorState } from './coordinator.service'
 import { isAgentEndpointAllowed } from './endpointPolicy'
+import { AgentTimelineItem, createAgentTimelineItems } from './task-session.timeline'
 import { AgentTargetService } from './target.service'
 
 const AGENT_API_KEY_SECRET_TYPE = 'tabby-agent-api-key'
@@ -61,13 +62,34 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </details>
 
             <div class="agent-chat">
-                <div class="agent-empty-state" *ngIf="agentState.messages.length === 0">
-                    Bind a terminal, confirm its host label, configure a model, then describe the task.
-                </div>
-                <div class="agent-message" *ngFor="let message of agentState.messages; trackBy: trackMessage" [class.agent-message-user]="message.role === 'user'" [class.agent-message-tool]="message.role === 'tool'">
-                    <div class="agent-message-role">{{ message.role }}</div>
-                    <div class="agent-message-text">{{ message.text }}</div>
-                </div>
+                <ng-container *ngIf="agentState.thread as thread; else emptyState">
+                    <div class="agent-thread-summary">
+                        <div class="agent-thread-heading">
+                            <strong>{{ thread.title }}</strong>
+                            <span class="agent-thread-status">{{ thread.status }}</span>
+                        </div>
+                        <div class="agent-muted">Bound to {{ thread.targetLabel }}</div>
+                    </div>
+                    <div class="agent-timeline">
+                        <article class="agent-timeline-item" *ngFor="let item of timelineItems; trackBy: trackTimelineItem" [class.agent-timeline-user]="item.kind === 'user'" [class.agent-timeline-assistant]="item.kind === 'assistant'" [class.agent-timeline-command]="item.kind === 'command'" [class.agent-timeline-observation]="item.kind === 'observation'" [class.agent-timeline-error]="item.kind === 'error'">
+                            <div class="agent-timeline-heading">
+                                <strong>{{ item.title }}</strong>
+                                <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                            </div>
+                            <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
+                            <pre class="agent-timeline-command-text" *ngIf="item.command">{{ item.command }}</pre>
+                            <details class="agent-timeline-snapshot" *ngIf="item.snapshot">
+                                <summary>Captured terminal screen</summary>
+                                <pre>{{ item.snapshot }}</pre>
+                            </details>
+                        </article>
+                    </div>
+                </ng-container>
+                <ng-template #emptyState>
+                    <div class="agent-empty-state">
+                        Bind a terminal, confirm its host label, configure a model, then describe the task.
+                    </div>
+                </ng-template>
                 <div class="agent-streaming" *ngIf="agentState.streamingText">
                     <div class="agent-message-role">Agent</div>
                     <div class="agent-message-text">{{ agentState.streamingText }}</div>
@@ -134,11 +156,25 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .agent-chat { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px; }
         .agent-empty-state { padding: 18px 8px; color: var(--theme-fg-more-2); text-align: center; }
-        .agent-message, .agent-streaming { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
-        .agent-message-user { background: var(--theme-primary); color: var(--theme-primary-fg, var(--theme-fg)); }
-        .agent-message-tool { border-left: 3px solid var(--theme-secondary); }
+        .agent-thread-summary { padding: 2px 2px 10px; border-bottom: 1px solid var(--theme-secondary); }
+        .agent-thread-heading, .agent-timeline-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+        .agent-thread-heading strong { min-width: 0; overflow-wrap: anywhere; }
+        .agent-thread-status { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-timeline { margin-top: 10px; padding-left: 10px; border-left: 1px solid var(--theme-secondary); }
+        .agent-timeline-item, .agent-streaming { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
+        .agent-timeline-item { border-left: 3px solid var(--theme-secondary); }
+        .agent-timeline-user { border-left-color: var(--theme-primary); }
+        .agent-timeline-assistant { border-left-color: var(--theme-success, var(--theme-secondary)); }
+        .agent-timeline-command { border-left-color: var(--bs-warning); }
+        .agent-timeline-observation { border-left-color: var(--theme-info, var(--theme-secondary)); }
+        .agent-timeline-error { border-left-color: var(--bs-danger); }
+        .agent-timeline-heading { margin-bottom: 4px; font-size: 12px; }
+        .agent-timeline-heading time { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 10px; }
         .agent-message-role { margin-bottom: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: .75; }
         .agent-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+        .agent-timeline-command-text, .agent-timeline-snapshot pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 7px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); font-size: 12px; }
+        .agent-timeline-snapshot { margin-top: 6px; font-size: 11px; }
+        .agent-timeline-snapshot summary { color: var(--theme-fg-more-2); cursor: pointer; }
         .agent-action-card, .agent-review-card, .agent-error { flex: 0 0 auto; padding: 12px; border-top: 1px solid var(--theme-secondary); }
         .agent-review-card { background: var(--theme-bg-more-2); }
         .agent-action-card pre, .agent-review-card pre { max-height: 180px; overflow: auto; margin: 8px 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); }
@@ -165,6 +201,8 @@ export class AgentSidebarComponent extends BaseComponent {
     @ViewChild('hostLabelInput') private hostLabelInput?: ElementRef<HTMLInputElement>
 
     private focusSubscriptions = new Subscription()
+    private cachedThread: AgentCoordinatorState['thread'] = null
+    private cachedTimelineItems: AgentTimelineItem[] = []
 
     constructor (
         private app: AppService,
@@ -219,6 +257,15 @@ export class AgentSidebarComponent extends BaseComponent {
 
     get canEditPrompt (): boolean {
         return !this.agentState.busy && !this.agentState.taskActive
+    }
+
+    get timelineItems (): AgentTimelineItem[] {
+        const thread = this.agentState.thread
+        if (thread !== this.cachedThread) {
+            this.cachedThread = thread
+            this.cachedTimelineItems = thread ? createAgentTimelineItems(thread.events) : []
+        }
+        return this.cachedTimelineItems
     }
 
     get taskBlockReason (): string {
@@ -383,8 +430,8 @@ export class AgentSidebarComponent extends BaseComponent {
         this.coordinator.stop()
     }
 
-    trackMessage (_index: number, message: AgentDisplayMessage): string {
-        return message.id
+    trackTimelineItem (_index: number, item: AgentTimelineItem): string {
+        return item.id
     }
 
     private watchFocusedPane (): void {
