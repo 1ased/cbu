@@ -1,6 +1,6 @@
 # Tabby Agent progress checkpoint
 
-Updated: 2026-12-23
+Updated: 2026-12-24
 
 ## Current state
 
@@ -36,7 +36,8 @@ Updated: 2026-12-23
 - Phase 4.0 acceptance is complete. Continue-after-review clears the pending review without replaying the command, and the local-shell acceptance path passed.
 - Phase 4.1 thread/event contracts and coordinator integration are pushed in commits `c14b24bf`, `b85767bc`, and `5a891496`. Actions run `51362610705` passed SSH tests, unit tests, typings, lint, the Windows x64 build, and verification of all 13 portable built-in plugin entry points.
 - The portable artifact from run `51362610705` is extracted to `dist/windows-portable-x64-latest`; it is the only item retained in `dist`. The installer was not downloaded.
-- The first Phase 4.3 timeline slice is in progress: typed task events are projected into user/Agent messages, command proposals and sends, terminal observations, review decisions, and status cards. Long redacted screen snapshots are collapsed. Unit tests cover timeline projection; UI/template validation is pending Actions.
+- The first Phase 4.3 timeline slice was committed as `1c2391ab`. Actions run `51372402945` passed SSH tests, all unit tests, typings, lint, Windows x64 build, and all 13 portable plugin-entry checks. The user verified the proposed `hostname` and `waitingApproval` timeline cards with no issues.
+- The portable from run `51372402945` is extracted to `dist/windows-portable-x64-latest`; it is the only item in `dist`. The user closed Tabby before replacement so the previous portable could be safely removed.
 
 ## User-confirmed constraints
 
@@ -49,9 +50,9 @@ Updated: 2026-12-23
 
 ## Immediate next work
 
-1. Verify the event timeline UI and portable build in Actions.
-2. Build the task/session list and thread switching while preserving each thread's exact terminal binding.
-3. Add coalesced terminal output observation and queued steering at safe model checkpoints.
+1. Implement the task/session list and history switching with versioned, bounded local persistence. Switching threads must never alter a thread's captured terminal binding; restored in-progress tasks become paused and never replay commands.
+2. Add coalesced terminal output observation and queued steering at safe model checkpoints.
+3. Verify session switching, persistence recovery, live output, and steering before the next portable acceptance build.
 
 ## Local validation for the current change
 
@@ -63,5 +64,5 @@ Updated: 2026-12-23
 - Phase 3 OpenAI model and approval code, Linux checks, typings, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50847840177`.
 - The endpoint policy test passes locally under Node's built-in TypeScript stripping. A ZIP smoke check against run `51105854860` correctly detects the 10 missing plugin entry points.
 - Eight task-session model tests pass locally under Node's built-in TypeScript stripping; they cover turns, event ordering/ID checks, full approval-review transitions, and the disconnected pause transition.
-- Three timeline projection tests and eight task-session model tests pass locally under Node's built-in TypeScript stripping.
-- Desktop acceptance verified the corrected portable, manual bastion host selection, `hostname`, Continue/End review flow, and local-shell acceptance. The user reported no issues.
+- Three timeline projection tests and eight task-session model tests pass locally under Node's built-in TypeScript stripping; the Actions unit-test step also passed run `51372402945`.
+- Desktop acceptance verified the corrected portable, manual bastion host selection, `hostname`, Continue/End review flow, local-shell acceptance, and the new command/status timeline cards. The user reported no issues.

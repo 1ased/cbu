@@ -1,8 +1,8 @@
 # Phase 4 detailed implementation plan
 
-Updated: 2026-12-23
+Updated: 2026-12-24
 
-Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice is in progress.
+Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice passed CI and user verification. Development is paused before the session manager.
 
 ## Goal
 
@@ -37,7 +37,7 @@ Phase 4 contract and coordinator work may proceed. Milestone 4.0 is accepted; co
 - Confirm that reviewing the successful `hostname` output releases the pending state and permits the next model step without replaying the command.
 - Complete the local-shell acceptance path.
 
-**Gate:** the user can inspect, continue, or end an unknown-result review from the sidebar.
+**Gate:** accepted by the user. Continue/End cleared the review state, no command was replayed, and the local-shell path worked.
 
 ### 4.1 — define the task state and event contracts
 
@@ -68,13 +68,13 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 ### 4.3 — event timeline and live output
 
 - Render assistant updates, plan/status changes, approval cards, terminal actions, output observations, and review decisions as a chronological timeline.
-- The sidebar now renders the coordinator's typed thread events as timeline cards. Terminal snapshots are redacted before recording and collapsed in the timeline; the original terminal remains visible on the left.
+- The sidebar renders the coordinator's typed thread events as timeline cards. Terminal snapshots are redacted before recording and collapsed in the timeline; the original terminal remains visible on the left. The first timeline slice passed Actions run `51372402945` and the user verified its command proposal/status cards.
 - Subscribe to `output$` for activity signals. Coalesce high-rate chunks and capture bounded xterm snapshots instead of rendering raw ANSI/control sequences as chat text.
 - Show the command, target, elapsed time, recent output, and state in a compact command card. Keep long output collapsed/scrollable and provide a clear link or cue to inspect the left terminal.
 - Handle redraw-heavy output, ANSI formatting, login banners, and alternate-screen applications without copying unbounded history into the model context.
 - Keep the active terminal view authoritative when side-panel summaries differ from the visible screen.
 
-**Gate:** tests cover bursty output, repeated screen redraws, alternate-screen snapshots, output truncation, and redaction; no duplicate full-screen dumps are added for every chunk.
+**Gate:** timeline projection and UI slice passed run `51372402945`; live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open.
 
 ### 4.4 — steering while a task is running
 
