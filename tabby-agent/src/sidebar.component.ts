@@ -79,6 +79,9 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                     <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
                                         <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
                                     </button>
+                                    <button class="agent-copy-button" type="button" (click)="editQuestion(item.text)" [disabled]="!canEditPrompt || !item.text" aria-label="Edit question" title="Edit question">
+                                        <span class="fas fa-edit"></span>
+                                    </button>
                                 </div>
                             </div>
                             <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
@@ -167,14 +170,16 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </section>
 
             <form class="agent-composer" (ngSubmit)="startTask()">
-                <textarea class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Describe one task for the bound terminal"></textarea>
+                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Describe one task for the bound terminal"></textarea>
                 <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
                 <div class="agent-composer-footer">
+                    <span class="agent-muted" *ngIf="editingQuestion">Editing a previous question; starting creates a new task.</span>
                     <span class="agent-muted" *ngIf="agentState.busy">Working…</span>
                     <span class="agent-muted" *ngIf="agentState.taskActive && !agentState.busy">Task active</span>
                     <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.busy" (click)="stopTask()">Stop</button>
                     <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.taskActive && !agentState.busy && !agentState.pendingApproval && !agentState.pendingReview" (click)="stopTask()">End task</button>
-                    <button class="btn btn-primary btn-sm" type="submit" [disabled]="!canStartTask">Start task</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="editingQuestion" (click)="cancelQuestionEdit()">Cancel edit</button>
+                    <button class="btn btn-primary btn-sm" type="submit" [disabled]="!canStartTask">{{ editingQuestion ? 'Start new task' : 'Start task' }}</button>
                 </div>
             </form>
         </div>
@@ -269,9 +274,11 @@ export class AgentSidebarComponent extends BaseComponent {
     connectionMessage = ''
     copiedMessageId = ''
     copyFeedback = ''
+    editingQuestion = false
     private clockNow = Date.now()
 
     @ViewChild('hostLabelInput') private hostLabelInput?: ElementRef<HTMLInputElement>
+    @ViewChild('agentPromptInput') private agentPromptInput?: ElementRef<HTMLTextAreaElement>
 
     private focusSubscriptions = new Subscription()
     private clockSubscription = new Subscription()
@@ -474,6 +481,24 @@ export class AgentSidebarComponent extends BaseComponent {
         }
     }
 
+    editQuestion (text: string|undefined): void {
+        if (!text || !this.canEditPrompt) {
+            return
+        }
+        this.prompt = text
+        this.editingQuestion = true
+        window.setTimeout(() => {
+            const input = this.agentPromptInput?.nativeElement
+            input?.focus()
+            input?.setSelectionRange(input.value.length, input.value.length)
+        })
+    }
+
+    cancelQuestionEdit (): void {
+        this.prompt = ''
+        this.editingQuestion = false
+    }
+
     private copyWithTextarea (text: string): boolean {
         const textarea = document.createElement('textarea')
         textarea.value = text
@@ -614,6 +639,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 allowInsecureHttp: this.allowInsecureHttp,
             })
             this.prompt = ''
+            this.editingQuestion = false
         } catch (error) {
             this.connectionMessage = String(error)
         }

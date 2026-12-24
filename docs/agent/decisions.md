@@ -67,3 +67,7 @@ HTTPS and loopback HTTP are allowed by default. Remote HTTP is disabled by defau
 ## D17 - Keep Agent progress user-visible and the conversation selectable
 
 The activity timeline shows concise progress summaries and real command/terminal events; lifecycle transitions drive readable status labels instead of appearing as transcript cards. It never displays private model reasoning. Agent replies render sanitized Markdown, and both user prompts and Agent replies support copy controls and native text selection.
+
+## D18 - Edit a prior prompt by starting a new task
+
+The user may load a previous prompt into the composer and edit it. Submitting the edited prompt starts a new task rather than changing the completed task's recorded events.
