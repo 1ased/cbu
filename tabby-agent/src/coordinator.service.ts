@@ -364,7 +364,10 @@ export class AgentCoordinatorService {
                 return
             }
 
-            const text = response.message.content ?? 'The model returned no text.'
+            const text = response.message.content ?? ''
+            if (!text.trim()) {
+                throw new Error('The model returned an empty response. Check the model endpoint and try again.')
+            }
             this.appendMessage({ id: this.newId(), role: 'assistant', text })
             this.recordEvent({ type: 'assistantMessage', text })
             this.finishTask()

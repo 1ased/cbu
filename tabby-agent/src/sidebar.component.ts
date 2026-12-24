@@ -351,7 +351,7 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get assistantItems (): AgentTimelineItem[] {
-        return this.timelineItems.filter(item => item.kind === 'assistant')
+        return this.timelineItems.filter(item => item.kind === 'assistant' && !!item.text?.trim())
     }
 
     get activityItems (): AgentTimelineItem[] {

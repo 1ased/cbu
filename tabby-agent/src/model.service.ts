@@ -244,7 +244,7 @@ export class AgentModelService {
         }
 
         if (!toolCalls.length) {
-            return { message: { role: 'assistant', content: content.length ? content : 'The model returned an empty response.' } }
+            return { message: { role: 'assistant', content } }
         }
 
         const call = toolCalls[0]
