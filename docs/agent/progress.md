@@ -4,11 +4,11 @@ Updated: 2026-12-24
 
 ## Current state
 
-- Source baseline: Tabby upstream checkout at `4f0654da`; current development branch is `agent/project-context`.
+- Source baseline: Tabby upstream checkout at `4f0654da`; current branch is `main` at `50186a6b` (`docs: checkpoint Phase 4 timeline acceptance [skip ci]`), matching `origin/main` before this documentation update.
 - Plan and UX decisions are recorded in `plan.md`, `architecture.md`, and `decisions.md`.
 - Phase 1 implementation is committed and pushed in `8702cac6`: the built-in `tabby-agent` package, core sidebar mount, placement/resize persistence, and focused terminal-session binding are added.
 - The Agent panel identifies the currently focused terminal pane as a candidate. Binding captures that exact terminal component and session object; focus changes, sidebar hiding, and moving the panel do not retarget it. Session change or terminal destruction invalidates the binding. The host label is user-entered metadata.
-- Phase 2 PTY adapter code is committed and CI-validated; live local/SSH/bastion interaction is still pending desktop acceptance.
+- Phase 2 PTY adapter code is committed and CI-validated; local-shell and bastion interaction passed desktop acceptance.
 - Phase 3 approval UI, OpenAI-compatible streaming model loop, bounded latest-step context, and optional Vault-backed credential handling are committed in `d42b4fa7` with lint fixes in `39250b36`.
 - `1ased/cbu/main` is at `39250b36`. Actions are enabled; unsigned development builds need no Secrets.
 - Phase 3 run `50846718213` passed SSH tests, unit tests, and typings, then failed lint on style checks in the model parser/coordinator. The fixes are in `39250b36`.

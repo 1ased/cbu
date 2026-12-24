@@ -390,6 +390,8 @@ export class AgentCoordinatorService {
             'Propose at most one terminal_step command at a time. The user must approve every command.',
             'A terminal action result may be unknown. Do not claim success unless the returned evidence proves it.',
             'Do not request credentials or repeat secret values. Use the terminal_step tool only for a single-line command.',
+            'Do not reveal private chain-of-thought. Provide only concise user-facing progress updates when useful.',
+            'When finishing, include a final "Files changed:" section. List exact paths only when supported by observed terminal output; otherwise state that file changes were not verified.',
         ].join('\n')
     }
 

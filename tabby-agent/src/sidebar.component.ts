@@ -1,5 +1,5 @@
 import { Component, ElementRef, ViewChild } from '@angular/core'
-import { Subscription } from 'rxjs'
+import { interval, Subscription } from 'rxjs'
 import { AppService, BaseComponent, BaseTabComponent, ConfigService, SplitTabComponent, VaultService } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { AgentCoordinatorService, AgentCoordinatorState } from './coordinator.service'
@@ -71,19 +71,57 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                         <div class="agent-muted">Bound to {{ thread.targetLabel }}</div>
                     </div>
                     <div class="agent-timeline">
-                        <article class="agent-timeline-item" *ngFor="let item of timelineItems; trackBy: trackTimelineItem" [class.agent-timeline-user]="item.kind === 'user'" [class.agent-timeline-assistant]="item.kind === 'assistant'" [class.agent-timeline-command]="item.kind === 'command'" [class.agent-timeline-observation]="item.kind === 'observation'" [class.agent-timeline-error]="item.kind === 'error'">
+                        <article class="agent-timeline-item agent-timeline-user" *ngFor="let item of userItems; trackBy: trackTimelineItem">
                             <div class="agent-timeline-heading">
                                 <strong>{{ item.title }}</strong>
                                 <time>{{ item.timestamp | date: 'shortTime' }}</time>
                             </div>
                             <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
-                            <pre class="agent-timeline-command-text" *ngIf="item.command">{{ item.command }}</pre>
-                            <details class="agent-timeline-snapshot" *ngIf="item.snapshot">
-                                <summary>Captured terminal screen</summary>
-                                <pre>{{ item.snapshot }}</pre>
-                            </details>
                         </article>
                     </div>
+                    <details class="agent-work-details" [open]="agentState.taskActive">
+                        <summary>
+                            <span>Worked for {{ workedDuration }}</span>
+                            <span class="agent-work-summary">{{ workSummary }}</span>
+                        </summary>
+                        <div class="agent-work-body">
+                            <article class="agent-timeline-item agent-work-item" *ngFor="let item of activityItems; trackBy: trackTimelineItem" [class.agent-timeline-command]="item.kind === 'command'" [class.agent-timeline-observation]="item.kind === 'observation'" [class.agent-timeline-error]="item.kind === 'error'">
+                                <div class="agent-timeline-heading">
+                                    <strong>{{ item.title }}</strong>
+                                    <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                                </div>
+                                <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
+                                <pre class="agent-timeline-command-text" *ngIf="item.command">{{ item.command }}</pre>
+                                <details class="agent-timeline-snapshot" *ngIf="item.snapshot">
+                                    <summary>Captured terminal screen</summary>
+                                    <pre>{{ item.snapshot }}</pre>
+                                </details>
+                            </article>
+                            <section class="agent-reported-files" *ngIf="reportedFiles.length">
+                                <strong>Files reported by Agent</strong>
+                                <ul>
+                                    <li *ngFor="let file of reportedFiles"><code>{{ file }}</code></li>
+                                </ul>
+                                <div class="agent-muted">Based on the final response and observed terminal output; the app has not independently inspected the target filesystem.</div>
+                            </section>
+                            <div class="agent-muted" *ngIf="!activityItems.length && !reportedFiles.length">Approved commands and task activity will appear here. Model reasoning is not shown.</div>
+                        </div>
+                    </details>
+                    <div class="agent-timeline" *ngIf="assistantItems.length">
+                        <article class="agent-timeline-item agent-timeline-assistant" *ngFor="let item of assistantItems; trackBy: trackTimelineItem">
+                            <div class="agent-timeline-heading">
+                                <strong>{{ item.title }}</strong>
+                                <div class="agent-message-actions">
+                                    <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                                    <button class="agent-copy-button" type="button" (click)="copyReply(item.id, item.text)" [attr.aria-label]="copiedReplyId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedReplyId === item.id ? 'Copied' : 'Copy reply'">
+                                        <span class="fas" [class.fa-check]="copiedReplyId === item.id" [class.fa-copy]="copiedReplyId !== item.id"></span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
+                        </article>
+                    </div>
+                    <div class="agent-copy-feedback" role="status" aria-live="polite" *ngIf="copyFeedback">{{ copyFeedback }}</div>
                 </ng-container>
                 <ng-template #emptyState>
                     <div class="agent-empty-state">
@@ -127,7 +165,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 <textarea class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Describe one task for the bound terminal"></textarea>
                 <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
                 <div class="agent-composer-footer">
-                    <span class="agent-muted" *ngIf="agentState.busy">Thinking…</span>
+                    <span class="agent-muted" *ngIf="agentState.busy">Working…</span>
                     <span class="agent-muted" *ngIf="agentState.taskActive && !agentState.busy">Task active</span>
                     <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.busy" (click)="stopTask()">Stop</button>
                     <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.taskActive && !agentState.busy && !agentState.pendingApproval && !agentState.pendingReview" (click)="stopTask()">End task</button>
@@ -161,6 +199,18 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-thread-heading strong { min-width: 0; overflow-wrap: anywhere; }
         .agent-thread-status { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 11px; }
         .agent-timeline { margin-top: 10px; padding-left: 10px; border-left: 1px solid var(--theme-secondary); }
+        .agent-work-details { margin: 4px 0 10px; color: var(--theme-fg-more-1); }
+        .agent-work-details > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; cursor: pointer; list-style-position: inside; }
+        .agent-work-summary { color: var(--theme-fg-more-2); font-size: 12px; }
+        .agent-work-body { margin: 8px 0 0 10px; padding-left: 10px; border-left: 1px solid var(--theme-secondary); }
+        .agent-work-item { margin-bottom: 8px; }
+        .agent-reported-files { margin: 8px 0; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); font-size: 12px; }
+        .agent-reported-files ul { margin: 6px 0; padding-left: 20px; }
+        .agent-reported-files code { color: var(--theme-fg); overflow-wrap: anywhere; }
+        .agent-message-actions { display: flex; align-items: center; gap: 8px; }
+        .agent-copy-button { padding: 0 4px; border: 0; background: transparent; color: var(--theme-fg-more-2); cursor: pointer; }
+        .agent-copy-button:hover { color: var(--theme-fg); }
+        .agent-copy-feedback { padding: 2px 0 8px; color: var(--theme-fg-more-2); font-size: 11px; }
         .agent-timeline-item, .agent-streaming { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
         .agent-timeline-item { border-left: 3px solid var(--theme-secondary); }
         .agent-timeline-user { border-left-color: var(--theme-primary); }
@@ -197,10 +247,14 @@ export class AgentSidebarComponent extends BaseComponent {
     hostLabel = ''
     bindingMessage = ''
     connectionMessage = ''
+    copiedReplyId = ''
+    copyFeedback = ''
+    private clockNow = Date.now()
 
     @ViewChild('hostLabelInput') private hostLabelInput?: ElementRef<HTMLInputElement>
 
     private focusSubscriptions = new Subscription()
+    private clockSubscription = new Subscription()
     private cachedThread: AgentCoordinatorState['thread'] = null
     private cachedTimelineItems: AgentTimelineItem[] = []
 
@@ -228,11 +282,15 @@ export class AgentSidebarComponent extends BaseComponent {
         this.subscribeUntilDestroyed(this.coordinator.state$, state => {
             this.agentState = state
         })
+        this.clockSubscription.add(interval(1000).subscribe(() => {
+            this.clockNow = Date.now()
+        }))
         this.watchFocusedPane()
     }
 
     ngOnDestroy (): void {
         this.focusSubscriptions.unsubscribe()
+        this.clockSubscription.unsubscribe()
         super.ngOnDestroy()
     }
 
@@ -266,6 +324,119 @@ export class AgentSidebarComponent extends BaseComponent {
             this.cachedTimelineItems = thread ? createAgentTimelineItems(thread.events) : []
         }
         return this.cachedTimelineItems
+    }
+
+    get userItems (): AgentTimelineItem[] {
+        return this.timelineItems.filter(item => item.kind === 'user')
+    }
+
+    get assistantItems (): AgentTimelineItem[] {
+        return this.timelineItems.filter(item => item.kind === 'assistant')
+    }
+
+    get activityItems (): AgentTimelineItem[] {
+        return this.timelineItems.filter(item => item.kind !== 'user' && item.kind !== 'assistant')
+    }
+
+    get workedDuration (): string {
+        const thread = this.agentState.thread
+        if (!thread) {
+            return '0 sec'
+        }
+        const end = this.agentState.taskActive ? this.clockNow : thread.updatedAt
+        const totalSeconds = Math.floor(Math.max(0, end - thread.createdAt) / 1000)
+        if (totalSeconds < 60) {
+            return `${totalSeconds} sec`
+        }
+        const minutes = Math.floor(totalSeconds / 60)
+        const seconds = totalSeconds % 60
+        if (minutes < 60) {
+            return `${minutes} min ${seconds} sec`
+        }
+        return `${Math.floor(minutes / 60)} hr ${minutes % 60} min`
+    }
+
+    get workSummary (): string {
+        const thread = this.agentState.thread
+        if (!thread) {
+            return ''
+        }
+        const commandCount = thread.events.filter(event => event.type === 'commandSent').length
+        const commandSummary = `${commandCount} command${commandCount === 1 ? '' : 's'} run`
+        const fileCount = this.reportedFiles.length
+        const fileSummary = fileCount
+            ? `${fileCount} file${fileCount === 1 ? '' : 's'} reported`
+            : this.agentState.taskActive ? '' : 'file changes not verified'
+        return [fileSummary, commandSummary].filter(Boolean).join(' · ')
+    }
+
+    get reportedFiles (): string[] {
+        const finalReply = [...(this.agentState.thread?.events ?? [])].reverse().find(event => event.type === 'assistantMessage')
+        if (!finalReply || finalReply.type !== 'assistantMessage') {
+            return []
+        }
+        const lines = finalReply.text.split(/\r?\n/)
+        const headingIndex = lines.findIndex(line => line.trim().replace(/^[#*_\s]+|[#*_\s:]+$/g, '').match(/^(files changed|changed files|modified files|改动文件|修改文件)$/i))
+        if (headingIndex < 0) {
+            return []
+        }
+        const files: string[] = []
+        for (const line of lines.slice(headingIndex + 1)) {
+            const entry = line.trim().match(/^[-*+]\s+(.+)$/)?.[1]
+            if (!entry) {
+                if (!line.trim() && files.length) {
+                    break
+                }
+                continue
+            }
+            if (/^(not verified|unknown|none|未验证|无法确认)/i.test(entry)) {
+                return []
+            }
+            files.push(entry.replace(/`/g, ''))
+        }
+        return [...new Set(files)]
+    }
+
+    async copyReply (id: string, text: string|undefined): Promise<void> {
+        if (!text) {
+            return
+        }
+        try {
+            if (navigator.clipboard?.writeText) {
+                try {
+                    await navigator.clipboard.writeText(text)
+                } catch {
+                    if (!this.copyWithTextarea(text)) {
+                        throw new Error('Clipboard access failed')
+                    }
+                }
+            } else if (!this.copyWithTextarea(text)) {
+                throw new Error('Clipboard access is unavailable')
+            }
+            this.copiedReplyId = id
+            this.copyFeedback = 'Reply copied.'
+            window.setTimeout(() => {
+                if (this.copiedReplyId === id) {
+                    this.copiedReplyId = ''
+                    this.copyFeedback = ''
+                }
+            }, 1800)
+        } catch {
+            this.copyFeedback = 'Could not copy the reply. Check clipboard access.'
+        }
+    }
+
+    private copyWithTextarea (text: string): boolean {
+        const textarea = document.createElement('textarea')
+        textarea.value = text
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        const copied = document.execCommand('copy')
+        textarea.remove()
+        return copied
     }
 
     get taskBlockReason (): string {

@@ -71,10 +71,13 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 - The sidebar renders the coordinator's typed thread events as timeline cards. Terminal snapshots are redacted before recording and collapsed in the timeline; the original terminal remains visible on the left. The first timeline slice passed Actions run `51372402945` and the user verified its command proposal/status cards.
 - Subscribe to `output$` for activity signals. Coalesce high-rate chunks and capture bounded xterm snapshots instead of rendering raw ANSI/control sequences as chat text.
 - Show the command, target, elapsed time, recent output, and state in a compact command card. Keep long output collapsed/scrollable and provide a clear link or cue to inspect the left terminal.
+- Show task elapsed time and concise user-visible activity updates, then collapse the activity timeline when the final response arrives. Never present hidden model reasoning as progress.
+- Make the final response copyable. Present executed commands and terminal observations as evidence-backed events, distinct from model suggestions.
+- If the model reports changed files, label the report source. Treat file paths/diffs as verified only when backed by target-side evidence; designing an explicitly authorized diff-capture mechanism is required before claiming verified changes.
 - Handle redraw-heavy output, ANSI formatting, login banners, and alternate-screen applications without copying unbounded history into the model context.
 - Keep the active terminal view authoritative when side-panel summaries differ from the visible screen.
 
-**Gate:** timeline projection and UI slice passed run `51372402945`; live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open.
+**Gate:** timeline projection and UI slice passed run `51372402945`; live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open. The output-experience acceptance also requires elapsed-time/activity presentation with post-completion collapse, a copyable final response, accurate command/observation provenance, and evidence-labeled file-change reporting.
 
 ### 4.4 — steering while a task is running
 
