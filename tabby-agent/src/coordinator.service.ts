@@ -111,7 +111,7 @@ export class AgentCoordinatorService {
         this.terminalActionInFlight = false
         const createdAt = Date.now()
         const userMessage: AgentDisplayMessage = { id: this.newId(), role: 'user', text: boundedGoal }
-        if (continuingThread && previousThread) {
+        if (continuingThread) {
             const turn: AgentTaskThread['turns'][number] = {
                 id: `${previousThread.id}:turn:${previousThread.turns.length + 1}`,
                 threadId: previousThread.id,
@@ -368,7 +368,7 @@ export class AgentCoordinatorService {
                     role: 'system',
                     content: this.makeSystemPrompt(
                         terminalAvailable ? this.targetLabel : null,
-                        bindingValid && binding ? binding.terminal.displayTitle : null,
+                        bindingValid ? binding.terminal.displayTitle : null,
                     ),
                 },
                 ...this.modelHistory,

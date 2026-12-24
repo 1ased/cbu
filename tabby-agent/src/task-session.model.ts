@@ -235,8 +235,8 @@ const allowedTransitions: Record<AgentTaskStatus, ReadonlySet<AgentTaskStatus>> 
 
 export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): AgentTaskThread {
     const goal = options.goal.trim()
-    const targetBindingId = options.targetBindingId?.trim() || null
-    const targetLabel = options.targetLabel?.trim() || null
+    const targetBindingId = options.targetBindingId?.trim() ?? null
+    const targetLabel = options.targetLabel?.trim() ?? null
     const createdAt = options.createdAt ?? Date.now()
     if (!options.id.trim()) {
         throw new Error('Task thread ID cannot be empty')
@@ -244,13 +244,13 @@ export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): A
     if (!goal) {
         throw new Error('Task goal cannot be empty')
     }
-    const hasTargetBinding = targetBindingId !== null
-        && targetLabel !== null
+    const hasTargetBinding = !!targetBindingId
+        && !!targetLabel
         && options.targetSessionGeneration !== null
         && Number.isInteger(options.targetSessionGeneration)
         && options.targetSessionGeneration >= 0
-    const hasNoTargetBinding = targetBindingId === null
-        && targetLabel === null
+    const hasNoTargetBinding = !targetBindingId
+        && !targetLabel
         && options.targetSessionGeneration === null
     if (!hasTargetBinding && !hasNoTargetBinding) {
         throw new Error('Task target metadata must be complete or absent')
@@ -279,8 +279,8 @@ export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): A
     return {
         id: threadId,
         title: goal.split(/\r?\n/, 1)[0].slice(0, 80),
-        targetBindingId,
-        targetLabel,
+        targetBindingId: hasTargetBinding ? targetBindingId : null,
+        targetLabel: hasTargetBinding ? targetLabel : null,
         targetSessionGeneration: hasTargetBinding ? options.targetSessionGeneration : null,
         status: 'planning',
         createdAt,
