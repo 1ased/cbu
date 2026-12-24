@@ -63,3 +63,7 @@ Each model request includes the original task goal and, after an approved action
 ## D16 - Require explicit opt-in for remote HTTP model endpoints
 
 HTTPS and loopback HTTP are allowed by default. Remote HTTP is disabled by default because the API key and prompts have no transport encryption; users may explicitly enable it for trusted networks. Credentials and tokens remain disallowed in endpoint URLs.
+
+## D17 - Keep Agent progress user-visible and the conversation selectable
+
+The activity timeline shows concise progress summaries and real command/terminal events; lifecycle transitions drive readable status labels instead of appearing as transcript cards. It never displays private model reasoning. Agent replies render sanitized Markdown, and both user prompts and Agent replies support copy controls and native text selection.

@@ -15,6 +15,9 @@
     "dist",
     "typings"
   ],
+  "dependencies": {
+    "marked": "^4.0.16"
+  },
   "peerDependencies": {
     "@angular/common": "^15",
     "@angular/core": "^15",

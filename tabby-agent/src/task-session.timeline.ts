@@ -3,7 +3,7 @@ import type { AgentTaskEvent } from './task-session.model'
 export interface AgentTimelineItem {
     id: string
     timestamp: number
-    kind: 'user'|'assistant'|'command'|'observation'|'status'|'error'
+    kind: 'user'|'assistant'|'command'|'observation'|'progress'|'status'|'error'
     title: string
     text?: string
     command?: string
@@ -21,7 +21,7 @@ export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimeli
             case 'assistantDelta':
                 return { id: event.id, timestamp: event.timestamp, kind: 'assistant', title: 'Agent', text: event.text }
             case 'planUpdated':
-                return { id: event.id, timestamp: event.timestamp, kind: 'status', title: 'Plan updated', text: event.summary }
+                return { id: event.id, timestamp: event.timestamp, kind: 'progress', title: 'Progress update', text: event.summary }
             case 'approvalRequested':
                 return {
                     id: event.id,
@@ -34,9 +34,9 @@ export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimeli
                 return {
                     id: event.id,
                     timestamp: event.timestamp,
-                    kind: 'status',
+                    kind: 'progress',
                     title: event.decision === 'approved' ? 'Command approved' : 'Command rejected',
-                    text: `Action ${event.actionId}`,
+                    text: event.decision === 'approved' ? 'The proposed command was approved.' : 'The proposed command was not run.',
                 }
             case 'commandSent':
                 return {
@@ -63,9 +63,9 @@ export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimeli
                 return {
                     id: event.id,
                     timestamp: event.timestamp,
-                    kind: 'status',
+                    kind: 'progress',
                     title: event.decision === 'continue' ? 'Review resolved; continuing' : 'Task ended after review',
-                    text: `Action ${event.actionId}`,
+                    text: event.decision === 'continue' ? 'Continuing to the next step.' : 'No further terminal action will be taken.',
                 }
             case 'statusChanged':
                 return {

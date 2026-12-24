@@ -66,7 +66,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     <div class="agent-thread-summary">
                         <div class="agent-thread-heading">
                             <strong>{{ thread.title }}</strong>
-                            <span class="agent-thread-status">{{ thread.status }}</span>
+                            <span class="agent-thread-status">{{ threadStatusLabel }}</span>
                         </div>
                         <div class="agent-muted">Bound to {{ thread.targetLabel }}</div>
                     </div>
@@ -74,7 +74,12 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                         <article class="agent-timeline-item agent-timeline-user" *ngFor="let item of userItems; trackBy: trackTimelineItem">
                             <div class="agent-timeline-heading">
                                 <strong>{{ item.title }}</strong>
-                                <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                                <div class="agent-message-actions">
+                                    <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                                    <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
+                                        <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
+                                    </button>
+                                </div>
                             </div>
                             <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
                         </article>
@@ -85,7 +90,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                             <span class="agent-work-summary">{{ workSummary }}</span>
                         </summary>
                         <div class="agent-work-body">
-                            <article class="agent-timeline-item agent-work-item" *ngFor="let item of activityItems; trackBy: trackTimelineItem" [class.agent-timeline-command]="item.kind === 'command'" [class.agent-timeline-observation]="item.kind === 'observation'" [class.agent-timeline-error]="item.kind === 'error'">
+                            <article class="agent-timeline-item agent-work-item" *ngFor="let item of activityItems; trackBy: trackTimelineItem" [class.agent-timeline-command]="item.kind === 'command'" [class.agent-timeline-observation]="item.kind === 'observation'" [class.agent-timeline-progress]="item.kind === 'progress'" [class.agent-timeline-error]="item.kind === 'error'">
                                 <div class="agent-timeline-heading">
                                     <strong>{{ item.title }}</strong>
                                     <time>{{ item.timestamp | date: 'shortTime' }}</time>
@@ -104,7 +109,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                 </ul>
                                 <div class="agent-muted">Based on the final response and observed terminal output; the app has not independently inspected the target filesystem.</div>
                             </section>
-                            <div class="agent-muted" *ngIf="!activityItems.length && !reportedFiles.length">Approved commands and task activity will appear here. Model reasoning is not shown.</div>
+                            <div class="agent-muted" *ngIf="!activityItems.length && !reportedFiles.length">{{ activityEmptyMessage }}</div>
                         </div>
                     </details>
                     <div class="agent-timeline" *ngIf="assistantItems.length">
@@ -113,12 +118,12 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                 <strong>{{ item.title }}</strong>
                                 <div class="agent-message-actions">
                                     <time>{{ item.timestamp | date: 'shortTime' }}</time>
-                                    <button class="agent-copy-button" type="button" (click)="copyReply(item.id, item.text)" [attr.aria-label]="copiedReplyId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedReplyId === item.id ? 'Copied' : 'Copy reply'">
-                                        <span class="fas" [class.fa-check]="copiedReplyId === item.id" [class.fa-copy]="copiedReplyId !== item.id"></span>
+                                    <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy reply'">
+                                        <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
                                     </button>
                                 </div>
                             </div>
-                            <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
+                            <div class="agent-markdown" *ngIf="item.text" [innerHTML]="item.text | agentMarkdown"></div>
                         </article>
                     </div>
                     <div class="agent-copy-feedback" role="status" aria-live="polite" *ngIf="copyFeedback">{{ copyFeedback }}</div>
@@ -130,7 +135,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 </ng-template>
                 <div class="agent-streaming" *ngIf="agentState.streamingText">
                     <div class="agent-message-role">Agent</div>
-                    <div class="agent-message-text">{{ agentState.streamingText }}</div>
+                    <div class="agent-markdown" [innerHTML]="agentState.streamingText | agentMarkdown"></div>
                 </div>
             </div>
 
@@ -197,7 +202,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-thread-summary { padding: 2px 2px 10px; border-bottom: 1px solid var(--theme-secondary); }
         .agent-thread-heading, .agent-timeline-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
         .agent-thread-heading strong { min-width: 0; overflow-wrap: anywhere; }
-        .agent-thread-status { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-thread-status { flex: 0 0 auto; padding: 2px 8px; border: 1px solid var(--theme-secondary); border-radius: 999px; background: var(--theme-bg); color: var(--theme-fg-more-2); font-size: 11px; }
         .agent-timeline { margin-top: 10px; padding-left: 10px; border-left: 1px solid var(--theme-secondary); }
         .agent-work-details { margin: 4px 0 10px; color: var(--theme-fg-more-1); }
         .agent-work-details > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; cursor: pointer; list-style-position: inside; }
@@ -208,8 +213,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-reported-files ul { margin: 6px 0; padding-left: 20px; }
         .agent-reported-files code { color: var(--theme-fg); overflow-wrap: anywhere; }
         .agent-message-actions { display: flex; align-items: center; gap: 8px; }
-        .agent-copy-button { padding: 0 4px; border: 0; background: transparent; color: var(--theme-fg-more-2); cursor: pointer; }
-        .agent-copy-button:hover { color: var(--theme-fg); }
+        .agent-copy-button { display: inline-flex; min-width: 24px; min-height: 24px; align-items: center; justify-content: center; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--theme-fg-more-2); cursor: pointer; }
+        .agent-copy-button:hover, .agent-copy-button:focus-visible { background: var(--theme-bg); color: var(--theme-fg); }
         .agent-copy-feedback { padding: 2px 0 8px; color: var(--theme-fg-more-2); font-size: 11px; }
         .agent-timeline-item, .agent-streaming { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
         .agent-timeline-item { border-left: 3px solid var(--theme-secondary); }
@@ -217,17 +222,32 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-timeline-assistant { border-left-color: var(--theme-success, var(--theme-secondary)); }
         .agent-timeline-command { border-left-color: var(--bs-warning); }
         .agent-timeline-observation { border-left-color: var(--theme-info, var(--theme-secondary)); }
+        .agent-timeline-progress { border-left-color: var(--theme-primary); }
         .agent-timeline-error { border-left-color: var(--bs-danger); }
         .agent-timeline-heading { margin-bottom: 4px; font-size: 12px; }
         .agent-timeline-heading time { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 10px; }
         .agent-message-role { margin-bottom: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: .75; }
-        .agent-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
-        .agent-timeline-command-text, .agent-timeline-snapshot pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 7px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); font-size: 12px; }
+        .agent-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; user-select: text; -webkit-user-select: text; }
+        .agent-markdown { overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; user-select: text; -webkit-user-select: text; }
+        .agent-markdown * { user-select: text; -webkit-user-select: text; }
+        :host ::ng-deep .agent-markdown > :first-child { margin-top: 0; }
+        :host ::ng-deep .agent-markdown > :last-child { margin-bottom: 0; }
+        :host ::ng-deep .agent-markdown p { margin: 0 0 9px; }
+        :host ::ng-deep .agent-markdown ul, :host ::ng-deep .agent-markdown ol { margin: 0 0 9px; padding-left: 22px; }
+        :host ::ng-deep .agent-markdown h1, :host ::ng-deep .agent-markdown h2, :host ::ng-deep .agent-markdown h3, :host ::ng-deep .agent-markdown h4 { margin: 12px 0 6px; font-size: 1.08em; font-weight: 700; }
+        :host ::ng-deep .agent-markdown pre { max-height: 280px; overflow: auto; margin: 8px 0; padding: 9px; border-radius: 4px; background: var(--theme-bg); color: var(--theme-fg); }
+        :host ::ng-deep .agent-markdown pre code { padding: 0; background: transparent; }
+        :host ::ng-deep .agent-markdown :not(pre) > code { padding: 1px 4px; border-radius: 3px; background: var(--theme-bg); }
+        :host ::ng-deep .agent-markdown table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+        :host ::ng-deep .agent-markdown th, :host ::ng-deep .agent-markdown td { padding: 4px 7px; border: 1px solid var(--theme-secondary); text-align: left; }
+        :host ::ng-deep .agent-markdown blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--theme-secondary); color: var(--theme-fg-more-2); }
+        :host ::ng-deep .agent-markdown a { color: var(--theme-primary); }
+        .agent-timeline-command-text, .agent-timeline-snapshot pre { max-height: 180px; overflow: auto; margin: 6px 0 0; padding: 7px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); font-size: 12px; user-select: text; -webkit-user-select: text; }
         .agent-timeline-snapshot { margin-top: 6px; font-size: 11px; }
         .agent-timeline-snapshot summary { color: var(--theme-fg-more-2); cursor: pointer; }
         .agent-action-card, .agent-review-card, .agent-error { flex: 0 0 auto; padding: 12px; border-top: 1px solid var(--theme-secondary); }
         .agent-review-card { background: var(--theme-bg-more-2); }
-        .agent-action-card pre, .agent-review-card pre { max-height: 180px; overflow: auto; margin: 8px 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); }
+        .agent-action-card pre, .agent-review-card pre { max-height: 180px; overflow: auto; margin: 8px 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); user-select: text; -webkit-user-select: text; }
         .agent-error { color: var(--bs-danger); }
         .agent-composer { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--theme-secondary); }
         .agent-composer textarea { resize: vertical; max-height: 160px; }
@@ -247,7 +267,7 @@ export class AgentSidebarComponent extends BaseComponent {
     hostLabel = ''
     bindingMessage = ''
     connectionMessage = ''
-    copiedReplyId = ''
+    copiedMessageId = ''
     copyFeedback = ''
     private clockNow = Date.now()
 
@@ -335,7 +355,39 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get activityItems (): AgentTimelineItem[] {
-        return this.timelineItems.filter(item => item.kind !== 'user' && item.kind !== 'assistant')
+        return this.timelineItems.filter(item => item.kind !== 'user' && item.kind !== 'assistant' && item.kind !== 'status')
+    }
+
+    get threadStatusLabel (): string {
+        const thread = this.agentState.thread
+        if (!thread) {
+            return ''
+        }
+        switch (thread.status) {
+            case 'planning': return 'Planning next step'
+            case 'streaming': return 'Preparing response'
+            case 'waitingApproval': return 'Waiting for approval'
+            case 'executing': return 'Running approved command'
+            case 'observing': return 'Checking terminal output'
+            case 'waitingReview': return 'Review needed'
+            case 'pausedDisconnected': return 'Paused · terminal disconnected'
+            case 'completed': return 'Completed'
+            case 'failed': return 'Failed'
+            case 'cancelled': return 'Stopped'
+        }
+        return 'Working'
+    }
+
+    get activityEmptyMessage (): string {
+        if (this.agentState.busy) {
+            return this.agentState.streamingText
+                ? 'The response is streaming below.'
+                : 'Preparing a response…'
+        }
+        if (this.agentState.taskActive) {
+            return 'Waiting for the next step.'
+        }
+        return 'No terminal commands ran for this task.'
     }
 
     get workedDuration (): string {
@@ -397,7 +449,7 @@ export class AgentSidebarComponent extends BaseComponent {
         return [...new Set(files)]
     }
 
-    async copyReply (id: string, text: string|undefined): Promise<void> {
+    async copyMessage (id: string, text: string|undefined): Promise<void> {
         if (!text) {
             return
         }
@@ -409,16 +461,16 @@ export class AgentSidebarComponent extends BaseComponent {
                     throw new Error('Clipboard access failed')
                 }
             }
-            this.copiedReplyId = id
-            this.copyFeedback = 'Reply copied.'
+            this.copiedMessageId = id
+            this.copyFeedback = 'Copied to clipboard.'
             window.setTimeout(() => {
-                if (this.copiedReplyId === id) {
-                    this.copiedReplyId = ''
+                if (this.copiedMessageId === id) {
+                    this.copiedMessageId = ''
                     this.copyFeedback = ''
                 }
             }, 1800)
         } catch {
-            this.copyFeedback = 'Could not copy the reply. Check clipboard access.'
+            this.copyFeedback = 'Could not copy the message. Check clipboard access.'
         }
     }
 

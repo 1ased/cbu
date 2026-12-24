@@ -68,7 +68,7 @@ The primary remote workflow is: connect to a bastion in Tabby, manually select t
 
 ## Phase 4 — task sessions, event timeline, and live steering
 
-**Status: in progress. Phase 4.0 is accepted, Phase 4.1 passed CI, and the first Phase 4.3 timeline slice passed CI and user verification. Next: Phase 4.2 session management.**
+**Status: in progress. Phase 4.0 is accepted, Phase 4.1 passed CI, and the first Phase 4.3 timeline slice passed CI and user verification. Follow-up output usability acceptance is open; verify it before continuing Phase 4.2 session management.**
 
 See `phase-4-plan.md` for the detailed implementation sequence, state contracts, and acceptance gates.
 
@@ -85,7 +85,9 @@ See `phase-4-plan.md` for the detailed implementation sequence, state contracts,
 - Stream/coalesce terminal output updates into the current command card while preserving the live terminal as the source of truth.
 - Show the exact command, target, elapsed time, latest output, and current state in a compact status card. Let users expand or collapse command output and earlier events.
 - Show elapsed task time and concise, user-visible activity updates; collapse the activity timeline after the final response. Do not expose private chain-of-thought or hidden model reasoning.
-- Distinguish commands actually approved/dispatched and terminal observations from suggestions or summaries, and show their source. Provide a one-click copy action for the final response.
+- Keep task-start, streaming, and completion lifecycle events out of the activity transcript; show the current state as a readable status label and reserve the timeline for progress updates and actual actions.
+- Render streaming and final Agent messages as sanitized Markdown. Keep both user prompts and Agent responses copyable, and allow native mouse text selection in prompts, responses, commands, and observations.
+- Distinguish commands actually approved/dispatched and terminal observations from suggestions or summaries, and show their source.
 - Report changed file paths or diffs only with a visible evidence source. Agent-reported paths must be labeled as such; verified target-side file changes require a separately designed, explicitly authorized diff-capture flow.
 - Keep result-review actions reachable on short sidebars and with long terminal snapshots. The vertical-scroll fix passed desktop acceptance.
 

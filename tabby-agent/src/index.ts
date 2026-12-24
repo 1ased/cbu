@@ -4,6 +4,7 @@ import { Injectable, NgModule } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { ConfigProvider, SIDEBAR_PANELS, SidebarService, ToolbarButtonProvider } from 'tabby-core'
 
+import { AgentMarkdownPipe } from './agent-markdown.pipe'
 import { AgentSidebarComponent } from './sidebar.component'
 
 @Injectable()
@@ -44,7 +45,7 @@ class AgentToolbarButtonProvider extends ToolbarButtonProvider {
         CommonModule,
         FormsModule,
     ],
-    declarations: [AgentSidebarComponent],
+    declarations: [AgentSidebarComponent, AgentMarkdownPipe],
     providers: [
         { provide: ConfigProvider, useClass: AgentConfigProvider, multi: true },
         {

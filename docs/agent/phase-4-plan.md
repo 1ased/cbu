@@ -2,7 +2,7 @@
 
 Updated: 2026-12-24
 
-Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice passed CI and user verification. Development is paused before the session manager.
+Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice passed CI and user verification. Follow-up output usability acceptance is open before the session manager.
 
 ## Goal
 
@@ -72,12 +72,14 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 - Subscribe to `output$` for activity signals. Coalesce high-rate chunks and capture bounded xterm snapshots instead of rendering raw ANSI/control sequences as chat text.
 - Show the command, target, elapsed time, recent output, and state in a compact command card. Keep long output collapsed/scrollable and provide a clear link or cue to inspect the left terminal.
 - Show task elapsed time and concise user-visible activity updates, then collapse the activity timeline when the final response arrives. Never present hidden model reasoning as progress.
-- Make the final response copyable. Present executed commands and terminal observations as evidence-backed events, distinct from model suggestions.
+- Keep task-start, streaming, and completion lifecycle events out of the activity transcript; show the current state as a readable status label and reserve the timeline for progress updates and actual actions.
+- Render streaming and final Agent messages as sanitized Markdown. Keep both user prompts and Agent responses copyable, and allow native mouse text selection in prompts, responses, commands, and observations.
+- Present executed commands and terminal observations as evidence-backed events, distinct from model suggestions.
 - If the model reports changed files, label the report source. Treat file paths/diffs as verified only when backed by target-side evidence; designing an explicitly authorized diff-capture mechanism is required before claiming verified changes.
 - Handle redraw-heavy output, ANSI formatting, login banners, and alternate-screen applications without copying unbounded history into the model context.
 - Keep the active terminal view authoritative when side-panel summaries differ from the visible screen.
 
-**Gate:** timeline projection and UI slice passed run `51372402945`; live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open. The output-experience acceptance also requires elapsed-time/activity presentation with post-completion collapse, a copyable final response, accurate command/observation provenance, and evidence-labeled file-change reporting.
+**Gate:** timeline projection and initial UI slice passed run `51372402945`. Follow-up usability acceptance must confirm readable Markdown streaming/final output, selectable user and Agent text, copy controls for both roles, and a timeline without generic lifecycle cards. Live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open; command/observation provenance and evidence-labeled file-change reporting remain required.
 
 ### 4.4 — steering while a task is running
 
