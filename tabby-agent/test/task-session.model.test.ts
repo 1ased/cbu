@@ -97,8 +97,9 @@ test('allows safe lifecycle transitions and rejects skipping approval', () => {
     }), /Invalid task status transition/)
 })
 
-test('continuing from review is allowed and a completed thread stays terminal', () => {
+test('continuing from review is allowed and a completed thread can resume planning', () => {
     let thread = createThread()
+    const threadId = thread.id
     const move = (status: Parameters<typeof transitionAgentTaskThread>[1], id: string, timestamp: number) => {
         thread = transitionAgentTaskThread(thread, status, { id, turnId: 'turn-1', timestamp })
     }
@@ -111,11 +112,14 @@ test('continuing from review is allowed and a completed thread stays terminal', 
     assert.equal(thread.status, 'planning')
     move('completed', 'event-done', 110)
     assert.equal(thread.status, 'completed')
-    assert.throws(() => transitionAgentTaskThread(thread, 'planning', {
+    thread = transitionAgentTaskThread(thread, 'planning', {
         id: 'event-reopen',
         turnId: 'turn-2',
         timestamp: 120,
-    }), /Invalid task status transition/)
+    })
+    assert.equal(thread.id, threadId)
+    assert.equal(thread.status, 'planning')
+    assert.equal(thread.events.at(-1)?.type, 'statusChanged')
 })
 
 test('duplicate status event IDs do not mutate the thread', () => {
