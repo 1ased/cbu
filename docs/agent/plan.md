@@ -71,7 +71,7 @@ Terminal access is optional for a conversation and required only for tasks that 
 
 ## Phase 4 — complete conversation and task experience
 
-**Status: in progress. Phase 4.0 is accepted, Phase 4.1 passed CI, and the first Phase 4.3 timeline slice passed CI and user verification. Full multi-turn Agent behavior and optional terminal binding remain unimplemented.**
+**Status: in progress. Phase 4.0 is accepted. Phase 4.1.1 source and the first Phase 4.3 timeline slice have passed CI. Desktop acceptance for unbound chat and multi-turn replies remains open; the latest build improves model error visibility and chronological question/answer rendering. Persistent multi-thread history, session switching, live terminal observations, and steering remain future work.**
 
 See `phase-4-plan.md` for the detailed implementation sequence, state contracts, and acceptance gates.
 

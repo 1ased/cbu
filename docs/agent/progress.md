@@ -4,21 +4,18 @@ Updated: 2026-12-24
 
 ## Latest handoff
 
-- Desktop acceptance on the current portable showed HTTP 400 with no provider detail, blank-looking Agent cards, and follow-up questions/replies rendered in separate grouped sections. The source now includes a bounded provider error detail with API-key redaction, accepts text blocks in compatible responses, rejects responses that contain no visible answer text, and renders non-empty user/assistant messages in event order with the live response beside the conversation. Runtime acceptance is pending; do not mark Phase 4.1.1 complete until the actual reply and repeated-turn layout are confirmed in Tabby.
-- Product direction confirmed by the user: build a complete, Codex-style Agent embedded in Tabby, with the terminal as its primary tool for controlling the selected Tabby session. The Agent must converse, retain thread context, plan, choose when to use a tool, interpret results, and answer in chat; it is not a command-only interface.
-- The user confirms the existing terminal binding and PTY control work well. Preserve that implementation as the foundation; build the fuller Agent conversation/task loop around it and retain its target-identity, approval, and no-replay safeguards.
-- Repository was at `main` commit `5e00488e` (`feat(agent): answer directly and verify terminal target`), one commit ahead of `origin/main` at `6a498beb`, when this handoff was written. The worktree was clean before the current documentation edits.
-- Inspection found the current prototype still requires a bound terminal and host label to start every task, sends only the original task plus latest terminal action to the model, and exposes only `terminal_step`. The updated plan treats these as the next full-Agent gaps, not finished product behavior.
-- Updated `plan.md`, `architecture.md`, `decisions.md`, and `phase-4-plan.md` to define the complete-Agent goal, optional terminal binding, multi-turn conversation, a replaceable tool registry, and an acceptance gate for returning reviewed `hostname` output in chat.
-- Phase 4.1.1 source changes now allow ordinary tasks without a terminal, omit `terminal_step` unless a valid binding and confirmed target label are present, and keep follow-up user/assistant/tool messages in bounded in-memory history. Editing an earlier question still starts a fresh thread. The existing target binding and PTY adapter implementations remain the execution path.
-- The history limit is 40 model messages; incomplete tool-call/result pairs are trimmed together. Cross-restart persistence and a task/session list remain future Phase 4 work.
-- `git diff --check` passed after the edits. No tests or build were run; the code changes are not yet CI-validated. GitHub Actions status was not verified in this session because GitHub CLI could not read its local configuration under the current permissions.
-- **Next bounded task:** review and validate this slice through the authorized GitHub Actions workflow, then desktop-accept unbound chat, follow-up context, and the existing local/SSH binding, approval, review, and exact-PTY behavior. Do not mark Phase 4.1.1 accepted until the terminal regression path passes.
+- Product direction: a complete, Codex-style Agent embedded in Tabby that converses, retains thread context, plans, chooses tools, interprets results, and answers in chat. Terminal access is optional for conversation and remains the primary Tabby-specific tool.
+- The user confirms the existing terminal binding and PTY control work well. Preserve exact-target identity, explicit command approval, and no-replay safeguards.
+- Fix commit `a0c8b7cb` adds provider error detail with API-key redaction, accepts compatible text content blocks, rejects non-visible empty answers, and renders question/answer events in chronological order. Package-Build run `51584233202` passed SSH checks, unit tests, typings, lint, Windows x64 packaging, and all 13 portable plugin-entry checks.
+- The `Windows portable build (x64)` artifact is available from the Actions run through December 31, 2026 at 20:36 China time. The user downloads it directly; desktop retest remains pending.
+- Git HTTPS fetch/push resets the connection. The remote commit was created through the authenticated GitHub API. Local `main` and `origin/main` refs are stale; compare the remote tree before any further commit to avoid replaying this change.
+- Follow-up history remains bounded to 40 model messages; incomplete tool-call/result pairs are trimmed together. Cross-restart persistence and task/session switching are future Phase 4 work.
+- **Next bounded task:** desktop-accept unbound chat, three consecutive turns and their ordering, visible provider errors, then recheck the existing local/SSH bind, approval, review, and exact-PTY path. Do not mark Phase 4.1.1 complete until these pass.
 - **Acceptance:** an unbound informational prompt gets a normal chat answer; a target-dependent prompt requests terminal binding; with a bound local or SSH target, `hostname` is proposed for approval, runs only in that PTY, and its observed result is summarized in chat after review. No prompt or explanation is sent as shell input.
 
 ## Current state
 
-- Source baseline: Tabby upstream checkout at `4f0654da`; current branch is `main` at `50186a6b` (`docs: checkpoint Phase 4 timeline acceptance [skip ci]`), matching `origin/main` before this documentation update.
+- Source baseline: Tabby upstream checkout at `4f0654da`; remote Agent fix commit is `a0c8b7cb`. The local Git branch metadata has not been synchronized because Git HTTPS fetches reset.
 - Plan and UX decisions are recorded in `plan.md`, `architecture.md`, and `decisions.md`.
 - Phase 1 implementation is committed and pushed in `8702cac6`: the built-in `tabby-agent` package, core sidebar mount, placement/resize persistence, and focused terminal-session binding are added.
 - The Agent panel identifies the currently focused terminal pane as a candidate. Binding captures that exact terminal component and session object; focus changes, sidebar hiding, and moving the panel do not retarget it. Session change or terminal destruction invalidates the binding. The host label is user-entered metadata.
@@ -64,9 +61,10 @@ Updated: 2026-12-24
 
 ## Immediate next work
 
-1. Implement the task/session list and history switching with versioned, bounded local persistence. Switching threads must never alter a thread's captured terminal binding; restored in-progress tasks become paused and never replay commands.
-2. Add coalesced terminal output observation and queued steering at safe model checkpoints.
-3. Verify session switching, persistence recovery, live output, and steering before the next portable acceptance build.
+1. User downloads the portable from run `51584233202` and confirms model answers, repeated-turn pairing, and the 400 provider detail without sharing API credentials.
+2. Recheck the bound local/SSH `hostname` approval, exact PTY execution, result review, and chat summary.
+3. After desktop acceptance, implement the task/session list and bounded local persistence. Switching threads must preserve target bindings; restored active tasks pause and never replay commands.
+4. Add coalesced terminal output observation and queued steering at safe model checkpoints.
 
 ## Local validation for the current change
 
@@ -76,6 +74,7 @@ Updated: 2026-12-24
 - Phase 1 TypeScript, Angular template compilation, Linux checks, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50832885567`.
 - Phase 2 PTY TypeScript, Angular compilation, SSH tests, unit tests, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50839677052`.
 - Phase 3 OpenAI model and approval code, Linux checks, typings, lint, Windows packaging, and artifact upload: passed in GitHub Actions run `50847840177`.
+- Latest Agent response and conversation-layout changes: GitHub Actions run `51584233202` passed SSH checks, unit tests, typings, lint, Windows x64 packaging, and all 13 portable plugin-entry checks. Desktop acceptance remains pending.
 - The endpoint policy test passes locally under Node's built-in TypeScript stripping. A ZIP smoke check against run `51105854860` correctly detects the 10 missing plugin entry points.
 - Eight task-session model tests pass locally under Node's built-in TypeScript stripping; they cover turns, event ordering/ID checks, full approval-review transitions, and the disconnected pause transition.
 - Three timeline projection tests and eight task-session model tests pass locally under Node's built-in TypeScript stripping; the Actions unit-test step also passed run `51372402945`.

@@ -2,7 +2,7 @@
 
 Updated: 2026-12-24
 
-Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice passed CI and user verification. Complete multi-turn conversation and optional terminal binding are open requirements for the full-Agent baseline.
+Status: Phase 4.0 accepted. Phase 4.1.1 source and the first Phase 4.3 sidebar timeline slice passed CI. Desktop acceptance for unbound chat and multi-turn replies remains open; the latest build adds provider error detail and chronological conversation rendering. Persistent multi-thread history, session switching, live terminal observations, and steering remain open.
 
 ## Goal
 
@@ -11,7 +11,7 @@ Give Tabby a complete, Codex-style Agent experience: multi-turn conversation, di
 ## Current baseline and prerequisites
 
 - The model loop currently exposes one `terminal_step` action and requires approval before each write.
-- Task start currently requires a bound terminal, so general chat cannot yet use the Agent independently of target binding. Remove this restriction as part of the full-Agent baseline.
+- General chat works without a bound terminal, and completed threads accept bounded follow-up messages. Persistent thread/session switching is not implemented yet.
 - `TerminalAdapterService` sends one line, waits for a bounded interval, captures one screen snapshot, and reports completion as `unknown`.
 - `BaseTerminalTabComponent` exposes `output$` and `getBufferSnapshot()`. Output chunks can signal updates; the xterm snapshot remains the readable-screen source.
 - The latest portable build makes the review buttons reachable in a short sidebar. The user verified binding, command approval, Continue/End review actions, and local-shell use with no issues.
