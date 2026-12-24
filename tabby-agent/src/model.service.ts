@@ -100,7 +100,12 @@ export class AgentModelService {
         })
 
         if (!response.ok) {
-            throw new Error(`Model endpoint returned HTTP ${response.status}`)
+            const detail = await response.text().catch(() => '')
+            const message = this.readErrorMessage(detail)
+                .split(settings.apiKey).join('[REDACTED]')
+                .replace(/\s+/g, ' ')
+                .slice(0, 600)
+            throw new Error(`Model endpoint returned HTTP ${response.status}${message ? `: ${message}` : ''}`)
         }
 
         const contentType = response.headers.get('content-type') ?? ''
@@ -135,7 +140,7 @@ export class AgentModelService {
         if (!message || message.role !== 'assistant') {
             throw new Error('Model endpoint did not return an assistant message')
         }
-        const content = typeof message.content === 'string' ? message.content : ''
+        const content = this.extractText(message.content)
         if (content.length > MAX_MODEL_RESPONSE_CHARACTERS) {
             throw new Error('Model response exceeded the size limit')
         }
@@ -187,12 +192,13 @@ export class AgentModelService {
                 return false
             }
 
-            if (typeof delta.content === 'string') {
-                content += delta.content
+            const text = this.extractText(delta.content)
+            if (text) {
+                content += text
                 if (content.length > MAX_MODEL_RESPONSE_CHARACTERS) {
                     throw new Error('Model response exceeded the size limit')
                 }
-                onText(delta.content)
+                onText(text)
             }
 
             for (const partial of delta.tool_calls ?? []) {
@@ -280,5 +286,47 @@ export class AgentModelService {
                 command: args.command,
             },
         }
+    }
+
+    private extractText (content: unknown): string {
+        if (typeof content === 'string') {
+            return content
+        }
+        if (!Array.isArray(content)) {
+            return ''
+        }
+        return content.map(part => {
+            if (!part || typeof part !== 'object') {
+                return ''
+            }
+            const text = (part as { text?: unknown }).text
+            return typeof text === 'string' ? text : ''
+        }).join('')
+    }
+
+    private readErrorMessage (body: string): string {
+        const trimmed = body.trim()
+        if (!trimmed) {
+            return ''
+        }
+        try {
+            const parsed = JSON.parse(trimmed) as {
+                error?: { message?: unknown }|string
+                message?: unknown
+                detail?: unknown
+            }
+            const candidates = [
+                typeof parsed.error === 'string' ? parsed.error : parsed.error?.message,
+                parsed.message,
+                parsed.detail,
+            ]
+            const message = candidates.find(candidate => typeof candidate === 'string' && candidate.trim())
+            if (typeof message === 'string') {
+                return message
+            }
+        } catch {
+            // Some compatible endpoints return plain text instead of a JSON error object.
+        }
+        return trimmed
     }
 }

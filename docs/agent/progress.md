@@ -4,6 +4,7 @@ Updated: 2026-12-24
 
 ## Latest handoff
 
+- Desktop acceptance on the current portable showed HTTP 400 with no provider detail, blank-looking Agent cards, and follow-up questions/replies rendered in separate grouped sections. The source now includes a bounded provider error detail with API-key redaction, accepts text blocks in compatible responses, rejects responses that contain no visible answer text, and renders non-empty user/assistant messages in event order with the live response beside the conversation. Runtime acceptance is pending; do not mark Phase 4.1.1 complete until the actual reply and repeated-turn layout are confirmed in Tabby.
 - Product direction confirmed by the user: build a complete, Codex-style Agent embedded in Tabby, with the terminal as its primary tool for controlling the selected Tabby session. The Agent must converse, retain thread context, plan, choose when to use a tool, interpret results, and answer in chat; it is not a command-only interface.
 - The user confirms the existing terminal binding and PTY control work well. Preserve that implementation as the foundation; build the fuller Agent conversation/task loop around it and retain its target-identity, approval, and no-replay safeguards.
 - Repository was at `main` commit `5e00488e` (`feat(agent): answer directly and verify terminal target`), one commit ahead of `origin/main` at `6a498beb`, when this handoff was written. The worktree was clean before the current documentation edits.

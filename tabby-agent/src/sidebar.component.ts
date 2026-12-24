@@ -70,22 +70,34 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                         </div>
                         <div class="agent-muted" *ngIf="thread.targetLabel">Bound to {{ thread.targetLabel }}</div>
                     </div>
-                    <div class="agent-timeline">
-                        <article class="agent-timeline-item agent-timeline-user" *ngFor="let item of userItems; trackBy: trackTimelineItem">
-                            <div class="agent-timeline-heading">
-                                <strong>{{ item.title }}</strong>
-                                <div class="agent-message-actions">
-                                    <time>{{ item.timestamp | date: 'shortTime' }}</time>
-                                    <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
-                                        <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
-                                    </button>
-                                    <button class="agent-copy-button" type="button" (click)="editQuestion(item.text)" [disabled]="!canEditPrompt || !item.text" aria-label="Edit question" title="Edit question">
-                                        <span class="fas fa-edit"></span>
-                                    </button>
+                    <div class="agent-timeline agent-conversation">
+                        <ng-container *ngFor="let item of conversationItems; trackBy: trackTimelineItem">
+                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'">
+                                <div class="agent-timeline-heading">
+                                    <strong>{{ item.title }}</strong>
+                                    <div class="agent-message-actions">
+                                        <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                                        <ng-container *ngIf="item.kind === 'user'">
+                                            <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
+                                                <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
+                                            </button>
+                                            <button class="agent-copy-button" type="button" (click)="editQuestion(item.text)" [disabled]="!canEditPrompt || !item.text" aria-label="Edit question" title="Edit question">
+                                                <span class="fas fa-edit"></span>
+                                            </button>
+                                        </ng-container>
+                                        <button *ngIf="item.kind === 'assistant'" class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy reply'">
+                                            <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
+                                        </button>
+                                    </div>
                                 </div>
-                            </div>
-                            <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
-                        </article>
+                                <div class="agent-message-text" *ngIf="item.kind === 'user' && item.text">{{ item.text }}</div>
+                                <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown"></div>
+                            </article>
+                        </ng-container>
+                        <div class="agent-streaming" *ngIf="agentState.streamingText">
+                            <div class="agent-message-role">Agent</div>
+                            <div class="agent-markdown" [innerHTML]="agentState.streamingText | agentMarkdown"></div>
+                        </div>
                     </div>
                     <details class="agent-work-details" [open]="agentState.taskActive">
                         <summary>
@@ -115,20 +127,6 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                             <div class="agent-muted" *ngIf="!activityItems.length && !reportedFiles.length">{{ activityEmptyMessage }}</div>
                         </div>
                     </details>
-                    <div class="agent-timeline" *ngIf="assistantItems.length">
-                        <article class="agent-timeline-item agent-timeline-assistant" *ngFor="let item of assistantItems; trackBy: trackTimelineItem">
-                            <div class="agent-timeline-heading">
-                                <strong>{{ item.title }}</strong>
-                                <div class="agent-message-actions">
-                                    <time>{{ item.timestamp | date: 'shortTime' }}</time>
-                                    <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy reply'">
-                                        <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="agent-markdown" *ngIf="item.text" [innerHTML]="item.text | agentMarkdown"></div>
-                        </article>
-                    </div>
                     <div class="agent-copy-feedback" role="status" aria-live="polite" *ngIf="copyFeedback">{{ copyFeedback }}</div>
                 </ng-container>
                 <ng-template #emptyState>
@@ -136,10 +134,6 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                         Configure a model and describe what you need. Bind a terminal when the task requires access to a selected machine.
                     </div>
                 </ng-template>
-                <div class="agent-streaming" *ngIf="agentState.streamingText">
-                    <div class="agent-message-role">Agent</div>
-                    <div class="agent-markdown" [innerHTML]="agentState.streamingText | agentMarkdown"></div>
-                </div>
             </div>
 
             <div class="agent-error" *ngIf="agentState.error">
@@ -352,12 +346,9 @@ export class AgentSidebarComponent extends BaseComponent {
         return this.cachedTimelineItems
     }
 
-    get userItems (): AgentTimelineItem[] {
-        return this.timelineItems.filter(item => item.kind === 'user')
-    }
-
-    get assistantItems (): AgentTimelineItem[] {
-        return this.timelineItems.filter(item => item.kind === 'assistant' && !!item.text?.trim())
+    get conversationItems (): AgentTimelineItem[] {
+        return this.timelineItems.filter(item => (item.kind === 'user' || item.kind === 'assistant')
+            && !!item.text?.trim())
     }
 
     get activityItems (): AgentTimelineItem[] {

@@ -415,8 +415,8 @@ export class AgentCoordinatorService {
             }
 
             const text = response.message.content ?? ''
-            if (!text.trim()) {
-                throw new Error('The model returned an empty response. Check the model endpoint and try again.')
+            if (!this.hasVisibleResponseText(text)) {
+                throw new Error('The model returned no visible answer text. Check the endpoint response format and retry.')
             }
             this.appendModelHistory(response.message)
             this.appendMessage({ id: this.newId(), role: 'assistant', text })
@@ -495,6 +495,15 @@ export class AgentCoordinatorService {
             }
             return true
         })
+    }
+
+    private hasVisibleResponseText (text: string): boolean {
+        const visible = text
+            .replace(/<!--[\s\S]*?-->/g, ' ')
+            .replace(/&(?:nbsp|ensp|emsp|thinsp|hairsp|zwsp|#0*160|#0*8203|#x0*a0|#x0*200b);/gi, ' ')
+            .replace(/[\u200B-\u200F\u2060\uFEFF]/g, ' ')
+            .replace(/<[^>]*>/g, ' ')
+        return !!visible.trim()
     }
 
     private recordEvent (input: AgentTaskEventInput): void {
