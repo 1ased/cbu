@@ -376,13 +376,13 @@ export class AgentSidebarComponent extends BaseComponent {
             return []
         }
         const lines = finalReply.text.split(/\r?\n/)
-        const headingIndex = lines.findIndex(line => line.trim().replace(/^[#*_\s]+|[#*_\s:]+$/g, '').match(/^(files changed|changed files|modified files|改动文件|修改文件)$/i))
+        const headingIndex = lines.findIndex(line => /^(files changed|changed files|modified files|改动文件|修改文件)$/i.exec(line.trim().replace(/^[#*_\s]+|[#*_\s:]+$/g, '')) !== null)
         if (headingIndex < 0) {
             return []
         }
         const files: string[] = []
         for (const line of lines.slice(headingIndex + 1)) {
-            const entry = line.trim().match(/^[-*+]\s+(.+)$/)?.[1]
+            const entry = /^[-*+]\s+(.+)$/.exec(line.trim())?.[1]
             if (!entry) {
                 if (!line.trim() && files.length) {
                     break
@@ -402,16 +402,12 @@ export class AgentSidebarComponent extends BaseComponent {
             return
         }
         try {
-            if (navigator.clipboard?.writeText) {
-                try {
-                    await navigator.clipboard.writeText(text)
-                } catch {
-                    if (!this.copyWithTextarea(text)) {
-                        throw new Error('Clipboard access failed')
-                    }
+            try {
+                await navigator.clipboard.writeText(text)
+            } catch {
+                if (!this.copyWithTextarea(text)) {
+                    throw new Error('Clipboard access failed')
                 }
-            } else if (!this.copyWithTextarea(text)) {
-                throw new Error('Clipboard access is unavailable')
             }
             this.copiedReplyId = id
             this.copyFeedback = 'Reply copied.'
