@@ -75,12 +75,13 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 - Keep task-start, streaming, and completion lifecycle events out of the activity transcript; show the current state as a readable status label and reserve the timeline for progress updates and actual actions.
 - Render streaming and final Agent messages as sanitized Markdown. Keep both user prompts and Agent responses copyable, and allow native mouse text selection in prompts, responses, commands, and observations.
 - Let users load a previous prompt into the composer for editing; submitting it starts a new task.
+- Answer general informational requests directly in chat; use the bound terminal only for explicit terminal tasks or facts that require inspecting the target. Pass target label and terminal title as unverified hints, ask when they conflict with the requested host, and summarize terminal output in chat after review.
 - Present executed commands and terminal observations as evidence-backed events, distinct from model suggestions.
 - If the model reports changed files, label the report source. Treat file paths/diffs as verified only when backed by target-side evidence; designing an explicitly authorized diff-capture mechanism is required before claiming verified changes.
 - Handle redraw-heavy output, ANSI formatting, login banners, and alternate-screen applications without copying unbounded history into the model context.
 - Keep the active terminal view authoritative when side-panel summaries differ from the visible screen.
 
-**Gate:** timeline projection and initial UI slice passed run `51372402945`. Follow-up usability acceptance must confirm readable Markdown streaming/final output, selectable user and Agent text, copy controls for both roles, prompt editing through the composer, and a timeline without generic lifecycle cards. Live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open; command/observation provenance and evidence-labeled file-change reporting remain required.
+**Gate:** timeline projection and initial UI slice passed run `51372402945`. Follow-up usability acceptance must confirm readable Markdown streaming/final output, direct chat answers without terminal commands for informational questions, safe target matching before commands, a chat summary after reviewed terminal output, selectable user and Agent text, copy controls for both roles, prompt editing through the composer, and a timeline without generic lifecycle cards. Live output coalescing, redraw/alternate-screen behavior, output truncation, and redaction stress coverage remain open; command/observation provenance and evidence-labeled file-change reporting remain required.
 
 ### 4.4 — steering while a task is running
 

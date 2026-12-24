@@ -71,3 +71,7 @@ The activity timeline shows concise progress summaries and real command/terminal
 ## D18 - Edit a prior prompt by starting a new task
 
 The user may load a previous prompt into the composer and edit it. Submitting the edited prompt starts a new task rather than changing the completed task's recorded events.
+
+## D19 - Treat terminal access as an optional tool
+
+The Agent answers informational questions in chat without using the terminal. It proposes a terminal command only when the user requests target interaction or the answer depends on current target state. Before proposing a command, it compares the requested machine with the user-entered target label and Tabby's terminal title; these are hints, not verified identity. After the user reviews output and continues, the Agent summarizes it in chat.

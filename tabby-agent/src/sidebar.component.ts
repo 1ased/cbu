@@ -161,6 +161,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             <section class="agent-review-card" *ngIf="agentState.pendingReview as review">
                 <div class="agent-section-title">Terminal result needs review</div>
                 <div class="agent-muted">Completion is unknown. Inspect the raw terminal on the left before continuing.</div>
+                <div class="agent-muted">After you continue, the Agent will interpret this output and reply in chat.</div>
                 <pre *ngIf="review.snapshotAvailable">{{ review.snapshot }}</pre>
                 <div class="agent-muted" *ngIf="!review.snapshotAvailable">The terminal screen could not be captured.</div>
                 <div class="agent-settings-buttons">
@@ -425,7 +426,7 @@ export class AgentSidebarComponent extends BaseComponent {
         const fileCount = this.reportedFiles.length
         const fileSummary = fileCount
             ? `${fileCount} file${fileCount === 1 ? '' : 's'} reported`
-            : this.agentState.taskActive ? '' : 'file changes not verified'
+            : commandCount && !this.agentState.taskActive ? 'file changes not verified' : ''
         return [fileSummary, commandSummary].filter(Boolean).join(' · ')
     }
 

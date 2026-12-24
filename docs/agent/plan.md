@@ -88,6 +88,7 @@ See `phase-4-plan.md` for the detailed implementation sequence, state contracts,
 - Keep task-start, streaming, and completion lifecycle events out of the activity transcript; show the current state as a readable status label and reserve the timeline for progress updates and actual actions.
 - Render streaming and final Agent messages as sanitized Markdown. Keep both user prompts and Agent responses copyable, and allow native mouse text selection in prompts, responses, commands, and observations.
 - Let users load a previous prompt into the composer for editing; submitting it starts a new task.
+- Answer general informational requests directly in chat; use the bound terminal only for explicit terminal tasks or facts that require inspecting the target. Pass target label and terminal title as unverified hints, ask when they conflict with the requested host, and summarize terminal output in chat after review.
 - Distinguish commands actually approved/dispatched and terminal observations from suggestions or summaries, and show their source.
 - Report changed file paths or diffs only with a visible evidence source. Agent-reported paths must be labeled as such; verified target-side file changes require a separately designed, explicitly authorized diff-capture flow.
 - Keep result-review actions reachable on short sidebars and with long terminal snapshots. The vertical-scroll fix passed desktop acceptance.
