@@ -4,13 +4,16 @@ Updated: 2026-12-24
 
 ## Product goal
 
-Build a lightweight, Codex-inspired task experience in a separate, resizable Tabby sidebar. The sidebar manages Agent sessions, plans, approvals, progress, and compact results. The terminal remains visible on the left and displays the real command and shell output.
+Build a complete, Codex-style Agent experience embedded in Tabby. It supports ordinary conversation, multi-turn task understanding, planning, progress updates, tool use, observing results, and a clear final response. The resizable sidebar hosts the Agent; Tabby's terminal is its primary interactive tool and lets it work through the exact PTY the user selected.
 
 The primary remote workflow is: connect to a bastion in Tabby, manually select the inner machine, bind the Agent to that existing terminal session, then approve commands one at a time. The Agent uses the same PTY so it acts on the selected inner machine.
+
+Terminal access is optional for a conversation and required only for tasks that need terminal state or actions. The Agent must remain useful when no terminal is bound; when a task needs terminal access, it should explain that requirement and let the user bind the intended session.
 
 ## Product invariants
 
 - A task is bound to an exact terminal component, session identity, and session generation. Tab switches, sidebar movement, and resizing never retarget an active task.
+- Conversation and planning do not require a terminal binding. Terminal tools are offered only when a valid target is explicitly bound.
 - The host label is user-entered metadata. For manually selected bastion destinations, Tabby does not claim that the label independently verifies the remote host.
 - Every command requires explicit approval in the first release. User chat, Skills, terminal output, and model suggestions never approve a command.
 - Terminal output is untrusted data. Raw output remains in the terminal; the model receives bounded, redacted observations.
@@ -54,21 +57,21 @@ The primary remote workflow is: connect to a bastion in Tabby, manually select t
 
 **Acceptance:** an approved command runs in the manually selected inner-host session; the left terminal shows the actual command/output; the adapter never switches to the bastion shell or another tab.
 
-## Phase 3 — minimal Agent loop and approvals
+## Phase 3 — initial model and terminal-tool loop
 
-**Status: implemented.**
+**Status: implemented as the first vertical slice; this is not the complete Agent capability.**
 
 - Connect a configurable OpenAI-compatible model endpoint and stream assistant text into the sidebar.
-- Expose one composite `terminal_step` action, not a large tool catalogue. Tabby handles target validation, approval, PTY input, bounded observation, and review.
+- The initial model integration exposes one composite `terminal_step` action. Tabby handles target validation, approval, PTY input, bounded observation, and review. Keep this interface replaceable by a tool registry as the complete Agent grows.
 - Show the exact target label and command before sending it to the terminal. Require approval for every command.
 - Store model configuration in Tabby's settings and API credentials in Vault when available; support explicit opt-in for remote HTTP endpoints.
 - Keep the first release context bounded to the task goal, recent action, and latest observation.
 
 **Acceptance:** a multi-step task proposes one command at a time and cannot write before approval.
 
-## Phase 4 — task sessions, event timeline, and live steering
+## Phase 4 — complete conversation and task experience
 
-**Status: in progress. Phase 4.0 is accepted, Phase 4.1 passed CI, and the first Phase 4.3 timeline slice passed CI and user verification. Follow-up output usability acceptance is open; verify it before continuing Phase 4.2 session management.**
+**Status: in progress. Phase 4.0 is accepted, Phase 4.1 passed CI, and the first Phase 4.3 timeline slice passed CI and user verification. Full multi-turn Agent behavior and optional terminal binding remain unimplemented.**
 
 See `phase-4-plan.md` for the detailed implementation sequence, state contracts, and acceptance gates.
 
@@ -102,6 +105,16 @@ See `phase-4-plan.md` for the detailed implementation sequence, state contracts,
 - Show whether a message is queued, being applied, or already incorporated.
 
 **Acceptance:** users can steer a long task without losing the thread or changing an already approved command; switching task threads never changes their bound terminals; queued messages are applied only at defined checkpoints.
+
+### Complete-Agent baseline
+
+- Allow a conversation or task to start without binding a terminal. Do not expose terminal tools unless a valid terminal binding exists.
+- Keep real multi-turn user and assistant history in the active thread. A new user message continues that thread; editing an earlier prompt continues to start a separate task.
+- Let the Agent answer, ask a focused follow-up, make a plan, use an available tool, interpret its result, and give a final chat response. A tool call is one step in the task, never the user-facing answer by itself.
+- Keep the terminal as the first-class execution tool for Tabby-specific work. Route its output back into the conversation after review, then let the Agent decide whether to continue, ask, or finish.
+- Separate conversation/model orchestration from individual tools so additional capabilities can be introduced without turning the coordinator into a command-only loop. Each tool must declare its target, approval rule, evidence returned, and failure/unknown behavior.
+
+**Acceptance:** a user can have a normal multi-turn conversation with no bound terminal; a request such as `hostname` runs only in the explicitly bound terminal after approval and review, then the Agent states the observed result in chat; prompts and explanations never appear in the PTY as commands.
 
 ## Phase 5 — reliable completion, compaction, recovery, Skills, and settings
 
@@ -159,6 +172,6 @@ Only after Phase 6 data supports the need:
 - Resumable or scheduled tasks with a separate permission model, audit trail, and explicit unattended authorization.
 - Broader tools or MCP integration only when a concrete workflow requires them and context/performance measurements justify the added surface.
 
-## First-release exclusions
+## Initial-slice exclusions and safety boundaries
 
-No automatic command approval, automatic replay of unknown actions, broad filesystem tool suite, child-agent orchestration, or unattended scheduling. The initial model interface remains the single `terminal_step` capability.
+No automatic terminal-command approval, automatic replay of unknown actions, child-agent orchestration, or unattended scheduling. The first implementation may start with only `terminal_step`, but that is an implementation stage, not the definition of the finished Agent. Add further tools through the tool interface only when their user need and approval/evidence behavior are defined.

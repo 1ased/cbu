@@ -192,9 +192,9 @@ export function createAgentTaskEvent (metadata: AgentTaskEventMetadata, input: A
 export interface AgentTaskThread {
     id: string
     title: string
-    targetBindingId: string
-    targetLabel: string
-    targetSessionGeneration: number
+    targetBindingId: string|null
+    targetLabel: string|null
+    targetSessionGeneration: number|null
     status: AgentTaskStatus
     createdAt: number
     updatedAt: number
@@ -206,7 +206,7 @@ export interface AgentTaskThread {
 export interface AgentTaskTurn {
     id: string
     threadId: string
-    source: 'userGoal'|'steering'
+    source: 'userGoal'|'followUp'|'steering'
     text: string
     createdAt: number
 }
@@ -214,9 +214,9 @@ export interface AgentTaskTurn {
 export interface CreateAgentTaskThreadOptions {
     id: string
     goal: string
-    targetBindingId: string
-    targetLabel: string
-    targetSessionGeneration: number
+    targetBindingId: string|null
+    targetLabel: string|null
+    targetSessionGeneration: number|null
     createdAt?: number
 }
 
@@ -228,15 +228,15 @@ const allowedTransitions: Record<AgentTaskStatus, ReadonlySet<AgentTaskStatus>> 
     observing: new Set(['waitingReview', 'failed', 'pausedDisconnected']),
     waitingReview: new Set(['planning', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
     pausedDisconnected: new Set(['planning', 'failed', 'cancelled']),
-    completed: new Set(),
+    completed: new Set(['planning']),
     failed: new Set(['planning', 'cancelled']),
     cancelled: new Set(),
 }
 
 export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): AgentTaskThread {
     const goal = options.goal.trim()
-    const targetBindingId = options.targetBindingId.trim()
-    const targetLabel = options.targetLabel.trim()
+    const targetBindingId = options.targetBindingId?.trim() || null
+    const targetLabel = options.targetLabel?.trim() || null
     const createdAt = options.createdAt ?? Date.now()
     if (!options.id.trim()) {
         throw new Error('Task thread ID cannot be empty')
@@ -244,14 +244,16 @@ export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): A
     if (!goal) {
         throw new Error('Task goal cannot be empty')
     }
-    if (!targetBindingId) {
-        throw new Error('Task target binding ID cannot be empty')
-    }
-    if (!targetLabel) {
-        throw new Error('Task target label cannot be empty')
-    }
-    if (!Number.isInteger(options.targetSessionGeneration) || options.targetSessionGeneration < 0) {
-        throw new Error('Task target session generation must be a non-negative integer')
+    const hasTargetBinding = targetBindingId !== null
+        && targetLabel !== null
+        && options.targetSessionGeneration !== null
+        && Number.isInteger(options.targetSessionGeneration)
+        && options.targetSessionGeneration >= 0
+    const hasNoTargetBinding = targetBindingId === null
+        && targetLabel === null
+        && options.targetSessionGeneration === null
+    if (!hasTargetBinding && !hasNoTargetBinding) {
+        throw new Error('Task target metadata must be complete or absent')
     }
     if (!Number.isFinite(createdAt)) {
         throw new Error('Task creation time must be finite')
@@ -279,7 +281,7 @@ export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): A
         title: goal.split(/\r?\n/, 1)[0].slice(0, 80),
         targetBindingId,
         targetLabel,
-        targetSessionGeneration: options.targetSessionGeneration,
+        targetSessionGeneration: hasTargetBinding ? options.targetSessionGeneration : null,
         status: 'planning',
         createdAt,
         updatedAt: createdAt,

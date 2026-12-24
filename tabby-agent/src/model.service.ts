@@ -53,6 +53,7 @@ export class AgentModelService {
         messages: AgentModelMessage[],
         onText: (text: string) => void,
         signal: AbortSignal,
+        terminalAvailable: boolean,
     ): Promise<AgentModelResponse> {
         if (!settings.endpoint.trim() || !settings.model.trim() || !settings.apiKey.trim()) {
             throw new Error('Configure the model endpoint, model name, and API key first')
@@ -60,6 +61,22 @@ export class AgentModelService {
         if (!isAgentEndpointAllowed(settings.endpoint, settings.allowInsecureHttp)) {
             throw new Error('Use HTTPS for remote model endpoints, or explicitly allow insecure HTTP in Agent settings.')
         }
+
+        const tools = terminalAvailable ? [{
+            type: 'function',
+            'function': {
+                name: 'terminal_step',
+                description: 'Propose one single-line command for the currently bound terminal. Tabby will ask the user to approve it before sending it.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        command: { type: 'string', description: 'Exactly one command line, without a newline.' },
+                    },
+                    required: ['command'],
+                    additionalProperties: false,
+                },
+            },
+        }] : undefined
 
         const response = await fetch(this.completionsURL(settings.endpoint), {
             method: 'POST',
@@ -71,22 +88,8 @@ export class AgentModelService {
                 model: settings.model,
                 messages,
                 stream: true,
-                tools: [{
-                    type: 'function',
-                    'function': {
-                        name: 'terminal_step',
-                        description: 'Propose one single-line command for the currently bound terminal. Tabby will ask the user to approve it before sending it.',
-                        parameters: {
-                            type: 'object',
-                            properties: {
-                                command: { type: 'string', description: 'Exactly one command line, without a newline.' },
-                            },
-                            required: ['command'],
-                            additionalProperties: false,
-                        },
-                    },
-                }],
-                tool_choice: 'auto',
+                tools,
+                tool_choice: terminalAvailable ? 'auto' : undefined,
             }),
             signal,
         }).catch(() => {
@@ -105,7 +108,7 @@ export class AgentModelService {
             ? await this.readEventStream(response, onText, signal)
             : await this.readJSONResponse(response, onText)
 
-        return this.makeResponse(chunks.content, chunks.toolCalls)
+        return this.makeResponse(chunks.content, chunks.toolCalls, terminalAvailable)
     }
 
     static redactTerminalText (value: string): string {
@@ -238,13 +241,16 @@ export class AgentModelService {
         return { content, toolCalls: [...toolCalls.values()] }
     }
 
-    private makeResponse (content: string, toolCalls: ToolCallBuffer[]): AgentModelResponse {
+    private makeResponse (content: string, toolCalls: ToolCallBuffer[], terminalAvailable: boolean): AgentModelResponse {
         if (toolCalls.length > 1) {
             throw new Error('The Agent can handle one terminal action per model step')
         }
 
         if (!toolCalls.length) {
             return { message: { role: 'assistant', content } }
+        }
+        if (!terminalAvailable) {
+            throw new Error('The model requested terminal access, but no valid terminal is bound')
         }
 
         const call = toolCalls[0]

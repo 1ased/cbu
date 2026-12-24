@@ -68,7 +68,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                             <strong>{{ thread.title }}</strong>
                             <span class="agent-thread-status">{{ threadStatusLabel }}</span>
                         </div>
-                        <div class="agent-muted">Bound to {{ thread.targetLabel }}</div>
+                        <div class="agent-muted" *ngIf="thread.targetLabel">Bound to {{ thread.targetLabel }}</div>
                     </div>
                     <div class="agent-timeline">
                         <article class="agent-timeline-item agent-timeline-user" *ngFor="let item of userItems; trackBy: trackTimelineItem">
@@ -133,7 +133,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 </ng-container>
                 <ng-template #emptyState>
                     <div class="agent-empty-state">
-                        Bind a terminal, confirm its host label, configure a model, then describe the task.
+                        Configure a model and describe what you need. Bind a terminal when the task requires access to a selected machine.
                     </div>
                 </ng-template>
                 <div class="agent-streaming" *ngIf="agentState.streamingText">
@@ -171,7 +171,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </section>
 
             <form class="agent-composer" (ngSubmit)="startTask()">
-                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Describe one task for the bound terminal"></textarea>
+                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Ask a question or describe a task"></textarea>
                 <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
                 <div class="agent-composer-footer">
                     <span class="agent-muted" *ngIf="editingQuestion">Editing a previous question; starting creates a new task.</span>
@@ -331,9 +331,7 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get canStartTask (): boolean {
-        return this.bindingValid
-            && !!this.hostLabel.trim()
-            && isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)
+        return isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)
             && !!this.model.trim()
             && !!this.apiKey.trim()
             && !!this.prompt.trim()
@@ -514,12 +512,6 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get taskBlockReason (): string {
-        if (!this.bindingValid) {
-            return 'Bind an active terminal before starting a task.'
-        }
-        if (!this.hostLabel.trim()) {
-            return 'Enter the host label you confirmed in the terminal.'
-        }
         if (!isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)) {
             return 'Use HTTPS for remote model endpoints or enable Allow remote HTTP (insecure).'
         }
@@ -638,7 +630,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 model: this.model.trim(),
                 apiKey: this.apiKey,
                 allowInsecureHttp: this.allowInsecureHttp,
-            })
+            }, this.editingQuestion)
             this.prompt = ''
             this.editingQuestion = false
         } catch (error) {

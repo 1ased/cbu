@@ -2,15 +2,16 @@
 
 Updated: 2026-12-24
 
-Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice passed CI and user verification. Follow-up output usability acceptance is open before the session manager.
+Status: Phase 4.0 accepted; Phase 4.1 passed CI; the first Phase 4.3 sidebar timeline slice passed CI and user verification. Complete multi-turn conversation and optional terminal binding are open requirements for the full-Agent baseline.
 
 ## Goal
 
-Give Tabby Agent a Codex-inspired task experience: distinct sessions, a readable event timeline, live terminal observations, and queued user steering while work is in progress. The bound PTY and current approval rules remain the execution boundary.
+Give Tabby a complete, Codex-style Agent experience: multi-turn conversation, distinct tasks, a readable event timeline, live terminal observations, and queued user steering while work is in progress. The terminal is an optional tool for chat and the primary execution tool when target interaction is needed; its PTY and approval rules remain the execution boundary.
 
 ## Current baseline and prerequisites
 
 - The model loop currently exposes one `terminal_step` action and requires approval before each write.
+- Task start currently requires a bound terminal, so general chat cannot yet use the Agent independently of target binding. Remove this restriction as part of the full-Agent baseline.
 - `TerminalAdapterService` sends one line, waits for a bounded interval, captures one screen snapshot, and reports completion as `unknown`.
 - `BaseTerminalTabComponent` exposes `output$` and `getBufferSnapshot()`. Output chunks can signal updates; the xterm snapshot remains the readable-screen source.
 - The latest portable build makes the review buttons reachable in a short sidebar. The user verified binding, command approval, Continue/End review actions, and local-shell use with no issues.
@@ -28,6 +29,8 @@ Phase 4 contract and coordinator work may proceed. Milestone 4.0 is accepted; co
 - The terminal remains the source of truth for raw output. The Agent timeline receives bounded, redacted observations.
 - Unknown outcomes remain paused and are never automatically retried.
 - The first release continues to require explicit approval for every terminal command.
+- No terminal tool is advertised to the model unless the thread has a currently valid terminal binding.
+- Every tool result returns to the conversation loop for interpretation; the Agent must provide a user-facing answer or a clear next step.
 
 ## Milestones
 
@@ -54,6 +57,16 @@ Add typed models and capture the coordinator lifecycle before expanding UI behav
 - Reused action IDs are rejected from the task event history. Stop remains a model-response cancellation and does nothing while a PTY command is in flight; it never sends Ctrl+C.
 
 **Gate:** passed in Actions run `51362610705`; unit coverage exercises lifecycle transitions, the approved-command review cycle, the disconnected pause transition, and action-history lookup. PTY serialization remains enforced by the adapter.
+
+### 4.1.1 — make the Agent conversation-first
+
+- Allow user and assistant conversation without a bound terminal or host label. Require a valid binding only when a terminal action is requested.
+- Build model requests from the active thread's bounded multi-turn history instead of only the original goal and most recent terminal action.
+- Omit `terminal_step` from model requests when no valid terminal is bound; include it only after explicit binding.
+- Keep the model/tool loop responsible for returning the terminal result to the Agent, and keep the post-review chat summary as the user-visible completion of a terminal task.
+- Add explicit progress/plan events for user-visible work. Do not surface hidden chain-of-thought.
+
+**Gate:** an unbound informational request returns a normal chat answer; a target-state request explains that a terminal must be bound; with a bound target, `hostname` reaches only the approved PTY and the observed hostname is returned in chat after review. No user prose is sent to the terminal.
 
 ### 4.2 — task/session manager
 

@@ -2,6 +2,19 @@
 
 Updated: 2026-12-24
 
+## Latest handoff
+
+- Product direction confirmed by the user: build a complete, Codex-style Agent embedded in Tabby, with the terminal as its primary tool for controlling the selected Tabby session. The Agent must converse, retain thread context, plan, choose when to use a tool, interpret results, and answer in chat; it is not a command-only interface.
+- The user confirms the existing terminal binding and PTY control work well. Preserve that implementation as the foundation; build the fuller Agent conversation/task loop around it and retain its target-identity, approval, and no-replay safeguards.
+- Repository was at `main` commit `5e00488e` (`feat(agent): answer directly and verify terminal target`), one commit ahead of `origin/main` at `6a498beb`, when this handoff was written. The worktree was clean before the current documentation edits.
+- Inspection found the current prototype still requires a bound terminal and host label to start every task, sends only the original task plus latest terminal action to the model, and exposes only `terminal_step`. The updated plan treats these as the next full-Agent gaps, not finished product behavior.
+- Updated `plan.md`, `architecture.md`, `decisions.md`, and `phase-4-plan.md` to define the complete-Agent goal, optional terminal binding, multi-turn conversation, a replaceable tool registry, and an acceptance gate for returning reviewed `hostname` output in chat.
+- Phase 4.1.1 source changes now allow ordinary tasks without a terminal, omit `terminal_step` unless a valid binding and confirmed target label are present, and keep follow-up user/assistant/tool messages in bounded in-memory history. Editing an earlier question still starts a fresh thread. The existing target binding and PTY adapter implementations remain the execution path.
+- The history limit is 40 model messages; incomplete tool-call/result pairs are trimmed together. Cross-restart persistence and a task/session list remain future Phase 4 work.
+- `git diff --check` passed after the edits. No tests or build were run; the code changes are not yet CI-validated. GitHub Actions status was not verified in this session because GitHub CLI could not read its local configuration under the current permissions.
+- **Next bounded task:** review and validate this slice through the authorized GitHub Actions workflow, then desktop-accept unbound chat, follow-up context, and the existing local/SSH binding, approval, review, and exact-PTY behavior. Do not mark Phase 4.1.1 accepted until the terminal regression path passes.
+- **Acceptance:** an unbound informational prompt gets a normal chat answer; a target-dependent prompt requests terminal binding; with a bound local or SSH target, `hostname` is proposed for approval, runs only in that PTY, and its observed result is summarized in chat after review. No prompt or explanation is sent as shell input.
+
 ## Current state
 
 - Source baseline: Tabby upstream checkout at `4f0654da`; current branch is `main` at `50186a6b` (`docs: checkpoint Phase 4 timeline acceptance [skip ci]`), matching `origin/main` before this documentation update.

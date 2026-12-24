@@ -75,3 +75,7 @@ The user may load a previous prompt into the composer and edit it. Submitting th
 ## D19 - Treat terminal access as an optional tool
 
 The Agent answers informational questions in chat without using the terminal. It proposes a terminal command only when the user requests target interaction or the answer depends on current target state. Before proposing a command, it compares the requested machine with the user-entered target label and Tabby's terminal title; these are hints, not verified identity. After the user reviews output and continues, the Agent summarizes it in chat.
+
+## D20 - Build a complete conversational Agent with terminal as its primary tool
+
+The product goal is a Codex-style Agent embedded in Tabby: it maintains multi-turn context, understands and plans tasks, answers or asks questions in chat, selects tools when needed, interprets their results, and returns a user-facing final answer. Terminal access is the primary Tabby-specific capability, but conversation does not require a bound terminal. `terminal_step` is the initial tool implementation, not a permanent command-only product boundary. Additional tools must use explicit target, approval, evidence, and recovery contracts.
