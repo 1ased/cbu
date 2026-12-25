@@ -352,8 +352,8 @@ export class AgentSidebarComponent extends BaseComponent {
         if (thread && streamingText.trim()) {
             const currentTurn = thread.turns[thread.turns.length - 1]
             items.push({
-                id: `${thread.id}:streaming:${currentTurn?.id ?? 'reply'}`,
-                timestamp: currentTurn?.createdAt ?? thread.updatedAt,
+                id: `${thread.id}:streaming:${currentTurn.id}`,
+                timestamp: currentTurn.createdAt,
                 kind: 'assistant',
                 title: 'Agent',
                 text: streamingText,
