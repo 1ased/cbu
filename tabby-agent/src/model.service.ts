@@ -7,7 +7,7 @@ export type AgentModelRole = 'system'|'user'|'assistant'|'tool'
 export interface AgentModelToolCall {
     id: string
     type: 'function'
-    function: {
+    'function': {
         name: string
         arguments: string
     }
@@ -35,7 +35,7 @@ export interface AgentModelResponse {
 interface ToolCallBuffer {
     id: string
     type: 'function'
-    function: {
+    'function': {
         name: string
         arguments: string
     }
@@ -72,7 +72,7 @@ export class AgentModelService {
                 stream: true,
                 tools: tools.length ? tools.map(tool => ({
                     type: 'function',
-                    function: {
+                    'function': {
                         name: tool.name,
                         description: tool.description,
                         parameters: tool.parameters,
@@ -150,7 +150,7 @@ export class AgentModelService {
             return {
                 id: candidate.id,
                 type: 'function',
-                function: {
+                'function': {
                     name: candidate.function.name,
                     arguments: candidate.function.arguments,
                 },
@@ -256,7 +256,7 @@ export class AgentModelService {
         const modelToolCalls = toolCalls.map(call => ({
             id: call.id,
             type: call.type,
-            function: { ...call.function },
+            'function': { ...call.function },
         }))
         return {
             message: {

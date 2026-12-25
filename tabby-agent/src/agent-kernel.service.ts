@@ -1,6 +1,5 @@
 import { Injectable } from '@angular/core'
-import { AgentModelService } from './model.service'
-import type { AgentModelMessage, AgentModelSettings } from './model.service'
+import { AgentModelMessage, AgentModelService, AgentModelSettings } from './model.service'
 import type { AgentToolDefinition, AgentToolInvocation } from './agent-tool.model'
 
 export interface AgentKernelRequest {
