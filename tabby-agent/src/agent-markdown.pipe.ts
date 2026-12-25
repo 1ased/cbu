@@ -7,6 +7,20 @@ export class AgentMarkdownPipe implements PipeTransform {
         if (!source) {
             return ''
         }
-        return marked.parse(source, { async: false, breaks: true }) as string
+        try {
+            const html = marked.parse(source, { async: false, breaks: true }) as string
+            return html.trim() ? html : this.asVisibleText(source)
+        } catch {
+            return this.asVisibleText(source)
+        }
+    }
+
+    private asVisibleText (source: string): string {
+        const escaped = source
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/\r?\n/g, '<br>')
+        return `<p>${escaped}</p>`
     }
 }

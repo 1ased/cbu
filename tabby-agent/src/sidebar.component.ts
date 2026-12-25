@@ -13,7 +13,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
 @Component({
     selector: 'tabby-agent-sidebar',
     template: `
-        <div class="agent-panel">
+        <div class="agent-panel" (keydown)="isolateAgentPaste($event)">
             <div class="agent-target-card">
                 <div class="agent-section-title">Terminal target</div>
                 <div class="agent-candidate" *ngIf="currentTerminal as terminal; else noTerminal">
@@ -72,11 +72,12 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     </div>
                     <div class="agent-timeline agent-conversation">
                         <ng-container *ngFor="let item of conversationItems; trackBy: trackTimelineItem">
-                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'">
+                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'" [class.agent-message-streaming]="item.streaming">
                                 <div class="agent-timeline-heading">
                                     <strong>{{ item.title }}</strong>
                                     <div class="agent-message-actions">
-                                        <time>{{ item.timestamp | date: 'shortTime' }}</time>
+                                        <time *ngIf="!item.streaming">{{ item.timestamp | date: 'shortTime' }}</time>
+                                        <span class="agent-streaming-label" *ngIf="item.streaming">Responding</span>
                                         <ng-container *ngIf="item.kind === 'user'">
                                             <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
                                                 <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
@@ -85,7 +86,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                                 <span class="fas fa-edit"></span>
                                             </button>
                                         </ng-container>
-                                        <button *ngIf="item.kind === 'assistant'" class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy reply'">
+                                        <button *ngIf="item.kind === 'assistant' && item.text" class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy reply'">
                                             <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
                                         </button>
                                     </div>
@@ -94,10 +95,6 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                 <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown"></div>
                             </article>
                         </ng-container>
-                        <div class="agent-streaming" *ngIf="agentState.streamingText">
-                            <div class="agent-message-role">Agent</div>
-                            <div class="agent-markdown" [innerHTML]="agentState.streamingText | agentMarkdown"></div>
-                        </div>
                     </div>
                     <details class="agent-work-details" [open]="agentState.taskActive">
                         <summary>
@@ -213,11 +210,13 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-reported-files ul { margin: 6px 0; padding-left: 20px; }
         .agent-reported-files code { color: var(--theme-fg); overflow-wrap: anywhere; }
         .agent-message-actions { display: flex; align-items: center; gap: 8px; }
+        .agent-streaming-label { color: var(--theme-fg-more-2); font-size: 10px; }
         .agent-copy-button { display: inline-flex; min-width: 24px; min-height: 24px; align-items: center; justify-content: center; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--theme-fg-more-2); cursor: pointer; }
         .agent-copy-button:hover, .agent-copy-button:focus-visible { background: var(--theme-bg); color: var(--theme-fg); }
         .agent-copy-feedback { padding: 2px 0 8px; color: var(--theme-fg-more-2); font-size: 11px; }
-        .agent-timeline-item, .agent-streaming { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
+        .agent-timeline-item { margin: 0 0 10px; padding: 8px; border-radius: 5px; background: var(--theme-bg-more-2); }
         .agent-timeline-item { border-left: 3px solid var(--theme-secondary); }
+        .agent-conversation, .agent-conversation * { user-select: text; -webkit-user-select: text; }
         .agent-timeline-user { border-left-color: var(--theme-primary); }
         .agent-timeline-assistant { border-left-color: var(--theme-success, var(--theme-secondary)); }
         .agent-timeline-command { border-left-color: var(--bs-warning); }
@@ -226,7 +225,6 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-timeline-error { border-left-color: var(--bs-danger); }
         .agent-timeline-heading { margin-bottom: 4px; font-size: 12px; }
         .agent-timeline-heading time { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 10px; }
-        .agent-message-role { margin-bottom: 4px; font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: .75; }
         .agent-message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; user-select: text; -webkit-user-select: text; }
         .agent-markdown { overflow-wrap: anywhere; font-size: 13px; line-height: 1.55; user-select: text; -webkit-user-select: text; }
         .agent-markdown * { user-select: text; -webkit-user-select: text; }
@@ -347,8 +345,22 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get conversationItems (): AgentTimelineItem[] {
-        return this.timelineItems.filter(item => (item.kind === 'user' || item.kind === 'assistant')
+        const items = this.timelineItems.filter(item => (item.kind === 'user' || item.kind === 'assistant')
             && !!item.text?.trim())
+        const thread = this.agentState.thread
+        const streamingText = this.agentState.streamingText
+        if (thread && streamingText.trim()) {
+            const currentTurn = thread.turns[thread.turns.length - 1]
+            items.push({
+                id: `${thread.id}:streaming:${currentTurn?.id ?? 'reply'}`,
+                timestamp: currentTurn?.createdAt ?? thread.updatedAt,
+                kind: 'assistant',
+                title: 'Agent',
+                text: streamingText,
+                streaming: true,
+            })
+        }
+        return items
     }
 
     get activityItems (): AgentTimelineItem[] {
@@ -468,6 +480,14 @@ export class AgentSidebarComponent extends BaseComponent {
             }, 1800)
         } catch {
             this.copyFeedback = 'Could not copy the message. Check clipboard access.'
+        }
+    }
+
+    isolateAgentPaste (event: KeyboardEvent): void {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+            // Keep the browser's native paste in the focused Agent field, but
+            // prevent Tabby's document-level terminal paste hotkey from seeing it.
+            event.stopPropagation()
         }
     }
 

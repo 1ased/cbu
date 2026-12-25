@@ -6,6 +6,7 @@ export interface AgentTimelineItem {
     kind: 'user'|'assistant'|'command'|'observation'|'progress'|'status'|'error'
     title: string
     text?: string
+    streaming?: boolean
     command?: string
     snapshot?: string
 }

@@ -17,6 +17,23 @@ interface PastKeystroke {
     time: number
 }
 
+const EDITABLE_HOTKEY_TARGET_SELECTOR = [
+    'input',
+    // xterm receives terminal keystrokes through this textarea.
+    'textarea:not(.xterm-helper-textarea)',
+    'select',
+    '[contenteditable="true"]',
+    '[contenteditable="plaintext-only"]',
+    '[role="textbox"]',
+].join(', ')
+
+function isEditableHotkeyTarget (target: EventTarget|null): boolean {
+    if (!(target instanceof Element)) {
+        return false
+    }
+    return target.closest(EDITABLE_HOTKEY_TARGET_SELECTOR) !== null
+}
+
 const WHEEL_EVENT_INTERVAL_MS = 250
 const HANDLED_EVENT_NAMES = ['keydown', 'keyup', 'wheel', 'mouseup', 'auxclick']
 
@@ -38,7 +55,8 @@ export class HotkeysService {
      */
     get hotkey$ (): Observable<string> {
         return this._hotkey.pipe(filter(() => {
-            return document.querySelectorAll('input:focus').length === 0
+            return !isEditableHotkeyTarget(this.lastHotkeyTarget)
+                && !isEditableHotkeyTarget(document.activeElement)
         }))
     }
 
@@ -72,6 +90,7 @@ export class HotkeysService {
 
     private pressedKeys = new Set<KeyName>()
     private pressedKeyTimestamps = new Map<KeyName, number>()
+    private lastHotkeyTarget: EventTarget|null = null
     private pressedHotkey: string|null = null
     private pressedKeystroke: Keystroke|null = null
     private lastKeystrokes: PastKeystroke[] = []
@@ -136,6 +155,7 @@ export class HotkeysService {
         if (nativeEvent.timeStamp === this.lastEventTimestamp) {
             return
         }
+        this.lastHotkeyTarget = nativeEvent.target
 
         nativeEvent['event'] = eventName
 
