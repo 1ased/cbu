@@ -5,11 +5,12 @@ This document defines component boundaries and safety contracts. The approved ro
 ## Components
 
 - **Sidebar:** conversation, target binding display, approval and review cards, collapsible activity, and Agent settings until their planned migration.
-- **Coordinator:** owns thread/turn progression and decides whether to answer, ask, plan, call an available tool, process its result, or finish with a user-facing response. A tool call alone is never the final answer.
-- **Model adapter:** handles the current OpenAI-compatible Chat Completions request, streaming, cancellation, and bounded context independently of PTY writes.
-- **Tool router (target architecture):** decouples model tool declarations from tool implementations and advertises only capabilities valid for the thread. The initial registered capability is terminal_step. In the current implementation, terminal_step is still coupled to model/coordinator code; extracting the router is part of roadmap capabilities 1–4.
+- **Agent kernel:** processes one model step using the supplied generic tool definitions and returns either a visible assistant answer or the model's provider-neutral tool requests. It does not know terminal tool names or routes. Tool calls are steps, not final answers.
+- **Coordinator:** owns thread/turn progression, lifecycle state, approvals, PTY side effects, review, routing model requests through the tool router, and feeding reviewed tool results into the next kernel step. It revalidates the captured target before every terminal action.
+- **Model adapter:** handles the current OpenAI-compatible Chat Completions request, streaming, cancellation, and bounded context independently of PTY writes. Generic tool protocol contracts are shared separately from the router implementation.
+- **Tool router:** owns tool declarations, availability, and routing from provider-neutral invocations to application actions. It advertises only capabilities valid for the thread. The initial registered capability is terminal_step. The model adapter translates declarations to and from its provider protocol; the coordinator retains target revalidation, approval, dispatch, and review ownership. The generic contracts, first kernel boundary, and router are in the current working tree and await CI validation.
 - **Target binding:** captures the exact terminal component, session identity, and session generation. It never resolves a task target from whichever tab happens to be focused later.
-- **Terminal adapter:** the only Agent component allowed to write to a terminal. It serializes writes, checks binding freshness, observes output, and rejects stale handles.
+- **Terminal adapter:** the only Agent component allowed to write to a terminal. It serializes writes, checks binding freshness, observes output, and rejects stale handles. A separate provider-independent helper redacts terminal observations before UI events or model context receive them.
 - **Thread persistence (planned):** stores bounded thread metadata and typed events locally. It must not store credentials or unbounded raw terminal scrollback.
 
 ## Conversation and tool flow
@@ -21,6 +22,7 @@ This document defines component boundaries and safety contracts. The approved ro
 5. On approval, the coordinator revalidates the captured session and generation; the adapter writes only to that PTY.
 6. The adapter returns a bounded, redacted observation with provenance. The model may report completion as verified only when the available evidence supports it.
 7. The coordinator returns the observation to the model loop. The Agent interprets the result and either proposes another step, asks a question, or replies in chat.
+8. On rejection, the coordinator returns an explicit tool result to history, records that the command was not run, replies in chat, and ends the task without another model/tool step.
 
 ## State and safety
 

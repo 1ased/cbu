@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core'
 import { isAgentEndpointAllowed } from './endpointPolicy'
+import type { AgentToolDefinition, AgentToolInvocation } from './agent-tool.model'
 
 export type AgentModelRole = 'system'|'user'|'assistant'|'tool'
 
@@ -28,10 +29,7 @@ export interface AgentModelSettings {
 
 export interface AgentModelResponse {
     message: AgentModelMessage
-    terminalCommand?: {
-        id: string
-        command: string
-    }
+    toolCalls: AgentToolInvocation[]
 }
 
 interface ToolCallBuffer {
@@ -53,7 +51,7 @@ export class AgentModelService {
         messages: AgentModelMessage[],
         onText: (text: string) => void,
         signal: AbortSignal,
-        terminalAvailable: boolean,
+        tools: AgentToolDefinition[],
     ): Promise<AgentModelResponse> {
         if (!settings.endpoint.trim() || !settings.model.trim() || !settings.apiKey.trim()) {
             throw new Error('Configure the model endpoint, model name, and API key first')
@@ -61,22 +59,6 @@ export class AgentModelService {
         if (!isAgentEndpointAllowed(settings.endpoint, settings.allowInsecureHttp)) {
             throw new Error('Use HTTPS for remote model endpoints, or explicitly allow insecure HTTP in Agent settings.')
         }
-
-        const tools = terminalAvailable ? [{
-            type: 'function',
-            'function': {
-                name: 'terminal_step',
-                description: 'Propose one single-line command for the currently bound terminal. Tabby will ask the user to approve it before sending it.',
-                parameters: {
-                    type: 'object',
-                    properties: {
-                        command: { type: 'string', description: 'Exactly one command line, without a newline.' },
-                    },
-                    required: ['command'],
-                    additionalProperties: false,
-                },
-            },
-        }] : undefined
 
         const response = await fetch(this.completionsURL(settings.endpoint), {
             method: 'POST',
@@ -88,8 +70,15 @@ export class AgentModelService {
                 model: settings.model,
                 messages,
                 stream: true,
-                tools,
-                tool_choice: terminalAvailable ? 'auto' : undefined,
+                tools: tools.length ? tools.map(tool => ({
+                    type: 'function',
+                    function: {
+                        name: tool.name,
+                        description: tool.description,
+                        parameters: tool.parameters,
+                    },
+                })) : undefined,
+                tool_choice: tools.length ? 'auto' : undefined,
             }),
             signal,
         }).catch(() => {
@@ -113,18 +102,7 @@ export class AgentModelService {
             ? await this.readEventStream(response, onText, signal)
             : await this.readJSONResponse(response, onText)
 
-        return this.makeResponse(chunks.content, chunks.toolCalls, terminalAvailable)
-    }
-
-    static redactTerminalText (value: string): string {
-        return value
-            .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi, '[REDACTED PRIVATE KEY]')
-            .replace(/\b(Authorization\s*:\s*(?:Bearer|Basic)\s+)\S+/gi, '$1[REDACTED]')
-            .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
-            .replace(/(\b(?:-p|--password)\s+)\S+/gi, '$1[REDACTED]')
-            .replace(/([A-Z0-9_.-]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|ACCESS[_-]?KEY)[A-Z0-9_.-]*\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi, '$1[REDACTED]')
-            .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[REDACTED AWS KEY]')
-            .replace(/\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g, '[REDACTED TOKEN]')
+        return this.makeResponse(chunks.content, chunks.toolCalls)
     }
 
     private completionsURL (endpoint: string): string {
@@ -149,8 +127,35 @@ export class AgentModelService {
         }
         return {
             content,
-            toolCalls: message.tool_calls ?? [],
+            toolCalls: message.tool_calls === undefined ? [] : this.parseToolCalls(message.tool_calls),
         }
+    }
+
+    private parseToolCalls (value: unknown): ToolCallBuffer[] {
+        if (!Array.isArray(value)) {
+            throw new Error('Model endpoint returned invalid tool calls')
+        }
+        return value.map(call => {
+            if (!call || typeof call !== 'object') {
+                throw new Error('Model endpoint returned an invalid tool call')
+            }
+            const candidate = call as Partial<ToolCallBuffer>
+            if (typeof candidate.id !== 'string'
+                || candidate.type !== 'function'
+                || !candidate.function
+                || typeof candidate.function.name !== 'string'
+                || typeof candidate.function.arguments !== 'string') {
+                throw new Error('Model endpoint returned an invalid tool call')
+            }
+            return {
+                id: candidate.id,
+                type: 'function',
+                function: {
+                    name: candidate.function.name,
+                    arguments: candidate.function.arguments,
+                },
+            }
+        })
     }
 
     private async readEventStream (
@@ -247,44 +252,23 @@ export class AgentModelService {
         return { content, toolCalls: [...toolCalls.values()] }
     }
 
-    private makeResponse (content: string, toolCalls: ToolCallBuffer[], terminalAvailable: boolean): AgentModelResponse {
-        if (toolCalls.length > 1) {
-            throw new Error('The Agent can handle one terminal action per model step')
-        }
-
-        if (!toolCalls.length) {
-            return { message: { role: 'assistant', content } }
-        }
-        if (!terminalAvailable) {
-            throw new Error('The model requested terminal access, but no valid terminal is bound')
-        }
-
-        const call = toolCalls[0]
-        if (call.function.name !== 'terminal_step' || !call.id) {
-            throw new Error('The model returned an unsupported terminal action')
-        }
-
-        const args = (() => {
-            try {
-                return JSON.parse(call.function.arguments) as { command?: unknown }
-            } catch (_error) {
-                throw new Error('The model returned invalid terminal action arguments')
-            }
-        })()
-        if (typeof args.command !== 'string') {
-            throw new Error('The model terminal action did not include a command')
-        }
-
+    private makeResponse (content: string, toolCalls: ToolCallBuffer[]): AgentModelResponse {
+        const modelToolCalls = toolCalls.map(call => ({
+            id: call.id,
+            type: call.type,
+            function: { ...call.function },
+        }))
         return {
             message: {
                 role: 'assistant',
                 content: content.length ? content : null,
-                tool_calls: [call],
+                ...(modelToolCalls.length ? { tool_calls: modelToolCalls } : {}),
             },
-            terminalCommand: {
+            toolCalls: modelToolCalls.map(call => ({
                 id: call.id,
-                command: args.command,
-            },
+                name: call.function.name,
+                arguments: call.function.arguments,
+            })),
         }
     }
 

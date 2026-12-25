@@ -25,22 +25,26 @@ For bastion workflows, the user manually selects the inner host in Tabby's termi
 - **Phase 1 — sidebar and exact target binding: complete; desktop acceptance passed.**
 - **Phase 2 — existing-PTY adapter: complete; local-shell and bastion acceptance passed.**
 - **Phase 3 — first model and terminal-tool loop: complete as a vertical slice.** It supports configurable OpenAI-compatible streaming, ordinary chat, and the approved terminal_step flow. It is not the finished Agent kernel.
-- **Phase 4 — complete Agent experience: in progress.** Typed thread/event contracts and the initial timeline passed CI. The source now consolidates chronological messages, streaming and completed replies, and Agent paste isolation. These local changes have not yet passed CI or desktop acceptance.
-- **Copy, edit, and text selection: existing behavior under repair and verification.** User and Agent messages have copy controls; an earlier prompt can be loaded into the composer as a new task; the conversation explicitly enables text selection. Ctrl+V propagation is stopped inside the Agent panel while native field paste remains enabled. Verify all of these in the next build.
+- **Phase 4 — complete Agent experience: in progress.** Typed thread/event contracts and the initial timeline passed CI. The user confirmed on the portable build for commit `07229806` that model replies display and pasting in Agent no longer sends content to the terminal. The current working tree advances Stage 1 capabilities 1 and 4 with a typed kernel step boundary, separate tool declarations/routing, and thread events as the sole rendered conversation/activity source. These changes have not yet passed CI or desktop acceptance.
+- **Copy, edit, and text selection: existing behavior under verification.** User and Agent messages have copy controls; an earlier prompt can be loaded into the composer as a new task; the conversation explicitly enables text selection. Confirm copy, prompt editing, and mouse selection during desktop acceptance. Agent paste isolation is confirmed; native field paste remains enabled.
 
-The old portable build cannot validate the current unbuilt source. The next action is to review and validate the current source, then use a new Actions artifact for desktop acceptance.
+The portable build for commit `07229806` passed these two desktop checks. The current working-tree changes are not in that artifact. Finish the remaining Gate 0 checks on a build containing the source under review before marking the conversation slice accepted or starting persistent sessions.
 
 ## One development route
 
 ### Gate 0 — accept a portable build of the current source
 
-Use the Windows x64 portable artifact from the next successful Actions run containing the current source changes. The earlier artifact from Actions run 51584233202 predates this work and does not close this gate. Verify:
+Use the Windows x64 portable artifact from Actions run `51755476257` (source commit `07229806`). The user has confirmed the following on this build:
 
-- An informational question receives a visible answer without a bound terminal.
+- Model replies are visible.
+- Pasting in Agent does not also send the content to the terminal.
+
+Still verify:
+
 - Three consecutive turns render in order, with each question paired with its answer.
 - Provider errors are visible and do not expose API keys.
 - A bound local or bastion-selected target runs hostname only after approval and only through that same PTY; review returns the result to chat without replay.
-- Copy, prompt editing, native text selection, and Ctrl+V isolation work in the sidebar.
+- Copy, prompt editing, and native text selection work in the sidebar.
 
 Do not mark the current conversation slice accepted until these pass.
 
@@ -78,4 +82,4 @@ Only after Stage 2 acceptance:
 
 ## Release validation
 
-Continue using GitHub Actions for repository checks and Windows x64 packaging. Desktop acceptance must cover local shells, native Tabby SSH, manually selected bastion destinations, multiple tabs and panes, stale targets, approval and review, large or redraw-heavy output, and sidebar usability. Keep all uncertain actions non-replayable.
+Batch related changes into a coherent stage milestone and use one GitHub Actions run for repository checks and Windows x64 packaging, rather than building for each small edit. Use that portable artifact to complete desktop acceptance for the milestone. Desktop acceptance must cover local shells, native Tabby SSH, manually selected bastion destinations, multiple tabs and panes, stale targets, approval and review, large or redraw-heavy output, and sidebar usability. Keep all uncertain actions non-replayable.

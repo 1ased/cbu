@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core'
 import { BehaviorSubject, Observable } from 'rxjs'
-import { AgentModelMessage, AgentModelService, AgentModelSettings } from './model.service'
+import type { AgentModelMessage, AgentModelSettings } from './model.service'
+import { AgentKernelService } from './agent-kernel.service'
 import {
     AgentTaskEventInput,
     AgentTaskStatus,
@@ -13,12 +14,8 @@ import {
 } from './task-session.model'
 import { AgentTerminalBinding, AgentTargetService } from './target.service'
 import { TerminalAdapterService } from './terminal-adapter.service'
-
-export interface AgentDisplayMessage {
-    id: string
-    role: 'user'|'assistant'|'tool'
-    text: string
-}
+import { redactTerminalOutput } from './terminal-output'
+import { AgentToolRouterService } from './tool-router.service'
 
 export interface AgentPendingApproval {
     id: string
@@ -39,7 +36,6 @@ export interface AgentPendingReview {
 }
 
 export interface AgentCoordinatorState {
-    messages: AgentDisplayMessage[]
     thread: AgentTaskThread|null
     busy: boolean
     streamingText: string
@@ -51,14 +47,13 @@ export interface AgentCoordinatorState {
 
 const MAX_TASK_LENGTH = 4000
 const MAX_TARGET_LABEL_LENGTH = 128
-const MAX_VISIBLE_MESSAGES = 40
 const MAX_MODEL_HISTORY_MESSAGES = 40
 const MAX_APPROVED_ACTIONS_PER_TASK = 20
+const REJECTED_COMMAND_REPLY = 'I did not run the proposed command because you rejected it. No input was sent to the terminal.'
 
 @Injectable({ providedIn: 'root' })
 export class AgentCoordinatorService {
     private stateChanged = new BehaviorSubject<AgentCoordinatorState>({
-        messages: [],
         thread: null,
         busy: false,
         streamingText: '',
@@ -79,7 +74,8 @@ export class AgentCoordinatorService {
 
     constructor (
         private target: AgentTargetService,
-        private model: AgentModelService,
+        private kernel: AgentKernelService,
+        private toolRouter: AgentToolRouterService,
         private terminalAdapter: TerminalAdapterService,
     ) { }
 
@@ -110,7 +106,6 @@ export class AgentCoordinatorService {
         this.approvedActions = 0
         this.terminalActionInFlight = false
         const createdAt = Date.now()
-        const userMessage: AgentDisplayMessage = { id: this.newId(), role: 'user', text: boundedGoal }
         if (continuingThread) {
             const turn: AgentTaskThread['turns'][number] = {
                 id: `${previousThread.id}:turn:${previousThread.turns.length + 1}`,
@@ -122,7 +117,6 @@ export class AgentCoordinatorService {
             this.currentTurnId = turn.id
             this.stateChanged.next({
                 ...this.state,
-                messages: [...this.state.messages, userMessage].slice(-MAX_VISIBLE_MESSAGES),
                 thread: {
                     ...previousThread,
                     targetBindingId: binding && boundedTargetLabel ? binding.bindingId : previousThread.targetBindingId,
@@ -150,7 +144,6 @@ export class AgentCoordinatorService {
             })
             this.currentTurnId = thread.turns[0].id
             this.stateChanged.next({
-                messages: [userMessage],
                 thread,
                 busy: false,
                 streamingText: '',
@@ -203,7 +196,7 @@ export class AgentCoordinatorService {
             this.approvedActions++
             const redactedSnapshot = observation.snapshot === null
                 ? null
-                : AgentModelService.redactTerminalText(observation.snapshot)
+                : redactTerminalOutput(observation.snapshot)
             if (!observation.submissionError) {
                 this.recordEvent({
                     type: 'commandSent',
@@ -232,16 +225,6 @@ export class AgentCoordinatorService {
                 }),
             }
             this.appendModelHistory(pending.assistantMessage, toolMessage)
-            this.appendMessage({
-                id: this.newId(),
-                role: 'assistant',
-                text: `Approved command sent to ${pending.targetLabel}:\n${pending.command}`,
-            })
-            this.appendMessage({
-                id: this.newId(),
-                role: 'tool',
-                text: this.formatObservation(observation.outputChanged, observation.manualInputDetected, observation.submissionError, redactedSnapshot),
-            })
             this.transitionThread('waitingReview')
             this.patch({
                 busy: false,
@@ -272,12 +255,9 @@ export class AgentCoordinatorService {
             tool_call_id: pending.id,
             content: 'The user rejected this command. It was not sent to the terminal.',
         })
+        this.appendModelHistory({ role: 'assistant', content: REJECTED_COMMAND_REPLY })
         this.recordEvent({ type: 'approvalResolved', actionId: pending.id, decision: 'rejected' })
-        this.appendMessage({
-            id: this.newId(),
-            role: 'tool',
-            text: 'Command rejected. Nothing was sent to the terminal.',
-        })
+        this.recordEvent({ type: 'assistantMessage', text: REJECTED_COMMAND_REPLY })
         this.finishTask(null, 'cancelled')
     }
 
@@ -335,12 +315,8 @@ export class AgentCoordinatorService {
     private async requestNextStep (): Promise<void> {
         if (this.approvedActions >= MAX_APPROVED_ACTIONS_PER_TASK) {
             const limitMessage = `This task reached the ${MAX_APPROVED_ACTIONS_PER_TASK}-command limit. Start a new task to continue.`
-            this.appendMessage({
-                id: this.newId(),
-                role: 'assistant',
-                text: limitMessage,
-            })
             this.appendModelHistory({ role: 'assistant', content: limitMessage })
+            this.recordEvent({ type: 'assistantMessage', text: limitMessage })
             this.finishTask()
             return
         }
@@ -352,6 +328,7 @@ export class AgentCoordinatorService {
         }
         const bindingValid = !!binding && this.target.isValid(binding)
         const terminalAvailable = bindingValid && !!this.targetLabel
+        const availableTools = this.toolRouter.getAvailableTools(terminalAvailable)
         if (binding && !terminalAvailable) {
             this.binding = null
             this.targetLabel = ''
@@ -373,35 +350,39 @@ export class AgentCoordinatorService {
                 },
                 ...this.modelHistory,
             ]
-            const response = await this.model.complete(
-                modelSettings,
+            const step = await this.kernel.nextStep({
+                settings: modelSettings,
                 messages,
-                text => this.patch({ streamingText: this.state.streamingText + text }),
+                onText: text => this.patch({ streamingText: this.state.streamingText + text }),
                 signal,
-                terminalAvailable,
-            )
+                tools: availableTools,
+            })
 
             if (signal.aborted || !this.state.taskActive) {
                 return
             }
             this.abortController = null
-            if (response.terminalCommand) {
+            if (step.kind === 'toolRequest') {
+                const routedTool = this.toolRouter.route(step.calls, availableTools)
+                if (routedTool.kind !== 'terminalStep') {
+                    throw new Error('The model returned a tool request without an available route')
+                }
                 if (!binding || !terminalAvailable || !this.target.isValid(binding)) {
                     throw new Error('The bound terminal changed while the model was responding')
                 }
-                this.terminalAdapter.validateProposal(response.terminalCommand.id, response.terminalCommand.command)
-                if (this.state.thread && hasAgentTaskAction(this.state.thread, response.terminalCommand.id)) {
+                this.terminalAdapter.validateProposal(routedTool.id, routedTool.command)
+                if (this.state.thread && hasAgentTaskAction(this.state.thread, routedTool.id)) {
                     throw new Error('The model reused a terminal action ID. Retry the model request to obtain a new action ID.')
                 }
                 const pending: AgentPendingApproval = {
-                    ...response.terminalCommand,
+                    id: routedTool.id,
+                    command: routedTool.command,
                     binding,
                     targetLabel: this.targetLabel,
-                    assistantMessage: response.message,
+                    assistantMessage: step.message,
                 }
-                if (response.message.content) {
-                    this.appendMessage({ id: this.newId(), role: 'assistant', text: response.message.content })
-                    this.recordEvent({ type: 'assistantMessage', text: response.message.content })
+                if (step.message.content) {
+                    this.recordEvent({ type: 'assistantMessage', text: step.message.content })
                 }
                 this.recordEvent({
                     type: 'approvalRequested',
@@ -414,12 +395,8 @@ export class AgentCoordinatorService {
                 return
             }
 
-            const text = response.message.content ?? ''
-            if (!this.hasVisibleResponseText(text)) {
-                throw new Error('The model returned no visible answer text. Check the endpoint response format and retry.')
-            }
-            this.appendModelHistory(response.message)
-            this.appendMessage({ id: this.newId(), role: 'assistant', text })
+            this.appendModelHistory(step.message)
+            const text = step.text
             this.recordEvent({ type: 'assistantMessage', text })
             this.finishTask()
         } catch (error) {
@@ -466,22 +443,6 @@ export class AgentCoordinatorService {
         return prompt.join('\n')
     }
 
-    private formatObservation (outputChanged: boolean, manualInputDetected: boolean, submissionError: boolean, snapshot: string|null): string {
-        let status = 'Result unknown; inspect the terminal before continuing.'
-        if (manualInputDetected) {
-            status = 'Result unknown; manual keyboard input was detected.'
-        }
-        if (submissionError) {
-            status = 'Result unknown; Tabby reported a terminal input error.'
-        }
-        const output = outputChanged ? 'The visible screen changed.' : 'No visible screen change was detected.'
-        return `${status} ${output}${snapshot ? `\n${snapshot}` : ''}`
-    }
-
-    private appendMessage (message: AgentDisplayMessage): void {
-        this.patch({ messages: [...this.state.messages, message].slice(-MAX_VISIBLE_MESSAGES) })
-    }
-
     private appendModelHistory (...messages: AgentModelMessage[]): void {
         const history = [...this.modelHistory, ...messages].slice(-MAX_MODEL_HISTORY_MESSAGES)
         this.modelHistory = history.filter((message, index, entries) => {
@@ -495,15 +456,6 @@ export class AgentCoordinatorService {
             }
             return true
         })
-    }
-
-    private hasVisibleResponseText (text: string): boolean {
-        const visible = text
-            .replace(/<!--[\s\S]*?-->/g, ' ')
-            .replace(/&(?:nbsp|ensp|emsp|thinsp|hairsp|zwsp|#0*160|#0*8203|#x0*a0|#x0*200b);/gi, ' ')
-            .replace(/[\u200B-\u200F\u2060\uFEFF]/g, ' ')
-            .replace(/<[^>]*>/g, ' ')
-        return !!visible.trim()
     }
 
     private recordEvent (input: AgentTaskEventInput): void {
