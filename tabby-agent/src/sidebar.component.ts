@@ -686,11 +686,9 @@ export class AgentSidebarComponent extends BaseComponent {
 
         const currentBinding = this.target.binding
         if (this.target.isValid(currentBinding) && currentBinding.terminal === terminal) {
-            if (currentBinding) {
-                this.coordinator.rememberCurrentBindingForSession(currentBinding)
-                if (this.agentState.pendingReview) {
-                    void this.coordinator.bindRestoredReview(currentBinding, this.hostLabel)
-                }
+            this.coordinator.rememberCurrentBindingForSession(currentBinding)
+            if (this.agentState.pendingReview) {
+                void this.coordinator.bindRestoredReview(currentBinding, this.hostLabel)
             }
             this.bindingMessage = 'This terminal is already bound. Enter or edit the host label below.'
             this.focusHostLabel()

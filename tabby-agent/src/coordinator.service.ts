@@ -169,7 +169,7 @@ export class AgentCoordinatorService {
                 }
                 return thread === originalThread ? record : { ...record, thread, updatedAt: Math.max(record.updatedAt, thread.updatedAt) }
             })
-            const selected = restored.find(record => record.id === lastViewed) ?? restored[0] ?? null
+            const selected = restored.find(record => record.id === lastViewed) ?? restored.at(0) ?? null
             // Keep a stable, transient identity for the first blank composer. Its first
             // autosaved draft and eventual first task must belong to the same session.
             const selectedSessionId = selected?.id ?? this.newId()
@@ -220,7 +220,7 @@ export class AgentCoordinatorService {
     async retryStorage (): Promise<void> {
         if (!this.state.storageReady) {
             await this.initialize()
-            if (!this.state.storageReady) { return }
+            if (!this.storageIsHealthy()) { return }
         }
         try {
             if ([...this.pendingSessionWrites.keys()].some(sessionId => this.deletingSessionIds.has(sessionId))) {
@@ -440,7 +440,7 @@ export class AgentCoordinatorService {
             this.sessionRuntime.delete(sessionId)
             this.sessionBindings.delete(sessionId)
             if (this.state.selectedSessionId === sessionId) {
-                const next = sessions[0] ?? null
+                const next = sessions.at(0) ?? null
                 const cachedNext = next ? this.sessionRuntime.get(next.id) : null
                 const nextState = cachedNext ?? this.stateForStoredSession(next, false)
                 const nextBinding = next ? this.sessionBindings.get(nextState.thread?.id ?? next.id) ?? null : null
@@ -493,7 +493,7 @@ export class AgentCoordinatorService {
         this.modelSettings = { ...settings }
         this.binding = this.sessionBindings.get(thread.id) ?? null
         if (this.binding && !this.target.isValid(this.binding)) { this.binding = null }
-        this.targetLabel = this.binding ? (targetLabel.trim() || thread.targetLabel || '') : ''
+        this.targetLabel = this.binding ? (targetLabel.trim() || (thread.targetLabel ?? '')) : ''
         if (this.binding) { this.updateThreadTargetBinding(this.binding, this.targetLabel) }
         this.currentTurnId = thread.turns[thread.turns.length - 1]?.id ?? thread.turns[0].id
         this.modelHistory = this.rebuildModelHistory(thread)
@@ -608,8 +608,8 @@ export class AgentCoordinatorService {
         if (!this.state.storageReady || this.state.storageError) {
             throw new Error(this.state.storageError ?? 'Agent session storage is not ready.')
         }
-        if (this.state.busy || this.state.taskActive || this.state.pendingReview
-            || (this.state.activeTaskSessionId && this.state.activeTaskSessionId !== this.state.selectedSessionId)) {
+        if (this.state.busy || this.state.taskActive || !!this.state.pendingReview
+            || (!!this.state.activeTaskSessionId && this.state.activeTaskSessionId !== this.state.selectedSessionId)) {
             return
         }
         const operationGeneration = ++this.taskOperationGeneration
@@ -735,32 +735,31 @@ export class AgentCoordinatorService {
 
     async approvePendingAction (): Promise<void> {
         const pending = this.taskState.pendingApproval
-        if (!pending || this.taskState.busy || !this.taskState.thread) {
+        const pendingThread = this.taskState.thread
+        if (!pending || this.taskState.busy || !pendingThread) {
             return
         }
-        if (!this.state.storageReady || this.state.storageError) {
+        if (!this.storageIsHealthy()) {
             throw new Error(this.state.storageError ?? 'Agent session storage is not ready.')
         }
-        const pendingThreadId = this.taskState.thread.id
+        const pendingThreadId = pendingThread.id
         try {
-            await this.store.reserveCapacity(40 * 1024, pendingThreadId, 6, this.taskState.thread?.events.length)
+            await this.store.reserveCapacity(40 * 1024, pendingThreadId, 6, pendingThread.events.length)
         } catch (error) {
-            if (this.taskState.thread?.id === pendingThreadId && this.taskState.pendingApproval === pending) {
+            if (this.isPendingApprovalCurrent(pending, pendingThreadId)) {
                 this.patch({ error: String(error) })
-            } else if (pendingThreadId) {
+            } else {
                 const cached = this.sessionRuntime.get(pendingThreadId)
                 if (cached) { this.sessionRuntime.set(pendingThreadId, { ...cached, error: String(error) }) }
             }
             return
         }
         // Switching away only hides this task. A stop invalidates the approval before dispatch.
-        if (this.taskState.busy || this.taskState.pendingApproval !== pending || !this.taskState.taskActive
-            || this.taskState.thread?.id !== pendingThreadId
-            || this.state.activeTaskSessionId !== pendingThreadId) {
-            if (pendingThreadId) { this.store.releaseReservation(pendingThreadId) }
+        if (!this.isPendingApprovalCurrent(pending, pendingThreadId)) {
+            this.store.releaseReservation(pendingThreadId)
             return
         }
-        if (!this.state.storageReady || this.state.storageError) {
+        if (!this.storageIsHealthy()) {
             this.store.releaseReservation(pendingThreadId)
             this.patch({ error: this.state.storageError ?? 'Agent session storage is not ready.' })
             return
@@ -933,7 +932,7 @@ export class AgentCoordinatorService {
                 throw new Error('Configure a valid model endpoint, model name, and API key before continuing this task.')
             }
             this.modelSettings = { ...settings }
-            this.targetLabel = targetLabel.trim() || this.taskState.thread.targetLabel || ''
+            this.targetLabel = targetLabel.trim() || (this.taskState.thread.targetLabel ?? '')
             this.modelHistory = this.rebuildModelHistory(this.taskState.thread)
             this.currentTurnId = this.taskState.thread.turns[this.taskState.thread.turns.length - 1]?.id ?? this.taskState.thread.turns[0].id
         }
@@ -1082,8 +1081,7 @@ export class AgentCoordinatorService {
 
         try {
             await this.store.reserveCapacity(64 * 1024, this.taskState.thread?.id, 4, this.taskState.thread?.events.length)
-            if (signal.aborted || requestGeneration !== this.requestGeneration
-                || !this.taskState.taskActive || this.taskState.thread?.id !== requestThreadId) {
+            if (!this.isCurrentModelRequest(signal, requestGeneration, requestThreadId)) {
                 if (this.state.activeTaskSessionId !== requestThreadId && requestThreadId) {
                     this.store.releaseReservation(requestThreadId)
                 }
@@ -1113,8 +1111,7 @@ export class AgentCoordinatorService {
                 tools: availableTools,
             })
 
-            if (signal.aborted || requestGeneration !== this.requestGeneration
-                || !this.taskState.taskActive || this.taskState.thread?.id !== requestThreadId) {
+            if (!this.isCurrentModelRequest(signal, requestGeneration, requestThreadId)) {
                 return
             }
             this.abortController = null
@@ -1221,13 +1218,16 @@ export class AgentCoordinatorService {
                 submissionError: observation?.type === 'outputObserved' ? observation.submissionError : false,
             }
         }
-        const active = !!thread && !afterRestart && ['planning', 'streaming', 'waitingApproval', 'executing', 'observing', 'waitingReview'].includes(thread.status)
+        const activeThread = thread && !afterRestart
+            && ['planning', 'streaming', 'waitingApproval', 'executing', 'observing', 'waitingReview'].includes(thread.status)
+            ? thread
+            : null
         return {
             ...this.state,
             thread,
             sessions: this.state.sessions,
             selectedSessionId: record?.id ?? null,
-            activeTaskSessionId: active ? thread?.id ?? null : this.state.activeTaskSessionId,
+            activeTaskSessionId: activeThread?.id ?? this.state.activeTaskSessionId,
             storageReady: this.state.storageReady,
             storageError: this.state.storageError,
             storageUsage: this.state.storageUsage,
@@ -1237,7 +1237,7 @@ export class AgentCoordinatorService {
             pendingApproval: null,
             pendingReview,
             reviewTargetBound: false,
-            taskActive: active,
+            taskActive: !!activeThread,
             error: null,
         }
     }
@@ -1332,7 +1332,7 @@ export class AgentCoordinatorService {
                     tool_calls: [{
                         id: event.actionId,
                         type: 'function',
-                        function: { name: 'terminal_step', arguments: JSON.stringify({ command: event.command }) },
+                        'function': { name: 'terminal_step', arguments: JSON.stringify({ command: event.command }) },
                     }],
                 })
             }
@@ -1374,7 +1374,7 @@ export class AgentCoordinatorService {
                             tool_calls: [{
                                 id: event.actionId,
                                 type: 'function',
-                                function: { name: 'terminal_step', arguments: JSON.stringify({ command }) },
+                                'function': { name: 'terminal_step', arguments: JSON.stringify({ command }) },
                             }],
                         },
                         { role: 'tool', tool_call_id: event.actionId, content: 'The user rejected this command. It was not sent to the terminal.' },
@@ -1483,6 +1483,27 @@ export class AgentCoordinatorService {
         return this.pendingSessionWrites.size
             ? this.state.storageError ?? 'Some Agent session changes are still unsaved. Retry storage before continuing.'
             : null
+    }
+
+    private storageIsHealthy (): boolean {
+        return this.state.storageReady && !this.state.storageError
+    }
+
+    private isPendingApprovalCurrent (pending: AgentPendingApproval, threadId: string): boolean {
+        const task = this.taskState
+        return !task.busy
+            && task.pendingApproval === pending
+            && task.taskActive
+            && task.thread?.id === threadId
+            && this.state.activeTaskSessionId === threadId
+    }
+
+    private isCurrentModelRequest (signal: AbortSignal, generation: number, threadId: string|undefined): boolean {
+        const task = this.taskState
+        return !signal.aborted
+            && generation === this.requestGeneration
+            && task.taskActive
+            && task.thread?.id === threadId
     }
 
     private restoreVisibleBindingIfIdle (finishedThreadId: string): void {
