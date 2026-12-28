@@ -4,6 +4,7 @@ import { AgentTerminalBinding, AgentTargetService } from './target.service'
 
 export interface ApprovedTerminalStep {
     id: string
+    threadId: string
     command: string
     binding: AgentTerminalBinding
 }
@@ -24,9 +25,32 @@ const MAX_COMMAND_LENGTH = 4096
 @Injectable({ providedIn: 'root' })
 export class TerminalAdapterService {
     private activeSessions = new WeakSet()
-    private sessionsAwaitingReview = new WeakSet()
+    private readonly sessionsAwaitingReview = new Map<object, Set<string>>()
+    private readonly restoredReviewLocks = new Set<string>()
 
     constructor (private target: AgentTargetService) { }
+
+    lockForReview (binding: AgentTerminalBinding, reviewKey: string): void {
+        this.assertTargetValid(binding)
+        this.addReviewLock(binding.session, reviewKey)
+    }
+
+    registerRestoredReview (reviewKey: string): void {
+        this.restoredReviewLocks.add(reviewKey)
+    }
+
+    bindRestoredReview (reviewKey: string, binding: AgentTerminalBinding): void {
+        this.lockForReview(binding, reviewKey)
+        this.restoredReviewLocks.delete(reviewKey)
+    }
+
+    clearRestoredReview (reviewKey: string): void {
+        this.restoredReviewLocks.delete(reviewKey)
+    }
+
+    get unboundRestoredReviewCount (): number {
+        return this.restoredReviewLocks.size
+    }
 
     captureScreen (binding: AgentTerminalBinding, maxLines = 80, maxCharacters = 12000): string {
         this.assertTargetValid(binding)
@@ -38,21 +62,30 @@ export class TerminalAdapterService {
         this.validateCommand(command)
     }
 
+    assertWritable (binding: AgentTerminalBinding, allowedReviewKey?: string): void {
+        this.assertTargetValid(binding)
+        if (this.restoredReviewLocks.size) {
+            throw new Error('Rebind every terminal with a pending review from the previous run before sending Agent commands.')
+        }
+        const session = binding.session
+        const reviewLocks = this.sessionsAwaitingReview.get(session)
+        const hasOtherReviewLock = !!reviewLocks && [...reviewLocks].some(key => key !== allowedReviewKey)
+        if (this.activeSessions.has(session) || hasOtherReviewLock) {
+            throw new Error('This terminal session is busy or awaiting review')
+        }
+    }
+
     async executeApprovedLine (step: ApprovedTerminalStep, observationWaitMs = 1000): Promise<TerminalStepObservation> {
         const binding = step.binding
         this.validateProposal(step.id, step.command)
-        this.assertTargetValid(binding)
-
+        const reviewKey = this.reviewKey(step.threadId, step.id)
+        this.assertWritable(binding, reviewKey)
         const session = binding.session
-        if (this.activeSessions.has(session) || this.sessionsAwaitingReview.has(session)) {
-            throw new Error('This terminal session is busy or awaiting review')
-        }
 
         const before = this.captureScreen(binding)
         this.activeSessions.add(session)
         const inputSubscription = new Subscription()
         let manualInputDetected = false
-        let actionAttempted = false
         let submissionError = false
 
         try {
@@ -60,8 +93,7 @@ export class TerminalAdapterService {
                 manualInputDetected = true
             }))
             this.assertTargetValid(binding)
-            actionAttempted = true
-            this.sessionsAwaitingReview.add(session)
+            this.addReviewLock(session, reviewKey)
             try {
                 binding.terminal.sendInput(`${step.command}\r`)
             } catch (_error) {
@@ -95,27 +127,44 @@ export class TerminalAdapterService {
         } finally {
             inputSubscription.unsubscribe()
             this.activeSessions.delete(session)
-            if (actionAttempted) {
-                this.sessionsAwaitingReview.add(session)
-            }
         }
     }
 
-    resolveUnknownResult (binding: AgentTerminalBinding): void {
+    resolveUnknownResult (binding: AgentTerminalBinding, reviewKey: string): void {
         if (!this.target.isValid(binding)) {
             throw new Error('The bound terminal session is no longer valid')
         }
-        this.sessionsAwaitingReview.delete(binding.session)
+        this.removeReviewLock(binding.session, reviewKey)
     }
 
-    abandonUnknownResult (binding: AgentTerminalBinding): void {
-        this.sessionsAwaitingReview.delete(binding.session)
+    abandonUnknownResult (binding: AgentTerminalBinding, reviewKey: string): void {
+        this.removeReviewLock(binding.session, reviewKey)
     }
 
     private assertTargetValid (binding: AgentTerminalBinding): void {
         if (!this.target.isValid(binding)) {
             throw new Error('The bound terminal session is no longer valid')
         }
+    }
+
+    private addReviewLock (session: object, reviewKey: string): void {
+        let locks = this.sessionsAwaitingReview.get(session)
+        if (!locks) {
+            locks = new Set<string>()
+            this.sessionsAwaitingReview.set(session, locks)
+        }
+        locks.add(reviewKey)
+    }
+
+    private removeReviewLock (session: object, reviewKey: string): void {
+        const locks = this.sessionsAwaitingReview.get(session)
+        if (!locks) { return }
+        locks.delete(reviewKey)
+        if (!locks.size) { this.sessionsAwaitingReview.delete(session) }
+    }
+
+    private reviewKey (threadId: string, actionId: string): string {
+        return `${threadId}:${actionId}`
     }
 
     private validateCommand (command: string): void {

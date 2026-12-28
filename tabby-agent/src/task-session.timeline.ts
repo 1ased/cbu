@@ -36,8 +36,10 @@ export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimeli
                     id: event.id,
                     timestamp: event.timestamp,
                     kind: 'progress',
-                    title: event.decision === 'approved' ? 'Command approved' : 'Command rejected',
-                    text: event.decision === 'approved' ? 'The proposed command was approved.' : 'The proposed command was not run.',
+                    title: event.decision === 'approved' ? 'Command approved' : event.decision === 'expired' ? 'Approval expired' : 'Command rejected',
+                    text: event.decision === 'approved'
+                        ? 'The proposed command was approved.'
+                        : event.decision === 'expired' ? 'The pending approval expired without sending input.' : 'The proposed command was not run.',
                 }
             case 'commandSent':
                 return {
@@ -54,7 +56,9 @@ export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimeli
                     kind: 'observation',
                     title: `Terminal result: ${event.completion}`,
                     text: [
-                        event.outputChanged ? 'The visible screen changed.' : 'No visible screen change was detected.',
+                        event.snapshotAvailable === false
+                            ? 'The screen could not be captured; the result remains unknown.'
+                            : event.outputChanged ? 'The visible screen changed.' : 'No visible screen change was detected.',
                         event.manualInputDetected ? 'Manual keyboard input was detected.' : '',
                         event.submissionError ? 'Tabby reported a terminal input error.' : '',
                     ].filter(Boolean).join(' '),

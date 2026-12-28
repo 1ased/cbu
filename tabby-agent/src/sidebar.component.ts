@@ -6,6 +6,7 @@ import { AgentCoordinatorService, AgentCoordinatorState } from './coordinator.se
 import { isAgentEndpointAllowed } from './endpointPolicy'
 import { AgentTimelineItem, createAgentTimelineItems } from './task-session.timeline'
 import { AgentTargetService } from './target.service'
+import { StoredAgentSession } from './session-store.service'
 
 const AGENT_API_KEY_SECRET_TYPE = 'tabby-agent-api-key'
 const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
@@ -16,6 +17,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         <div class="agent-panel" (keydown)="isolateAgentPaste($event)">
             <div class="agent-target-card">
                 <div class="agent-section-title">Terminal target</div>
+                <div class="agent-muted" *ngIf="activeTaskElsewhere">The terminal binding shown here belongs to {{ activeTaskSessionTitle }}. Its target stays fixed until that task ends.</div>
                 <div class="agent-candidate" *ngIf="currentTerminal as terminal; else noTerminal">
                     <span class="fas fa-terminal"></span>
                     <span class="agent-candidate-title">{{ terminal.displayTitle }}</span>
@@ -23,7 +25,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 <ng-template #noTerminal>
                     <div class="agent-muted">Focus a terminal pane to choose a target.</div>
                 </ng-template>
-                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive">Bind focused terminal</button>
+                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive || activeTaskElsewhere">Bind focused terminal</button>
                 <div class="agent-binding-feedback" role="status" aria-live="polite" *ngIf="bindingMessage">{{ bindingMessage }}</div>
 
                 <div class="agent-bound-target" *ngIf="boundTerminal">
@@ -33,8 +35,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     </div>
                     <div class="agent-muted">{{ boundTerminal.displayTitle }}</div>
                     <label class="form-label" for="agent-host-label">Host label you confirmed in the terminal</label>
-                    <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive" maxlength="128" placeholder="For example: selected bastion host">
-                    <button class="btn btn-outline-secondary btn-sm mt-2" (click)="clearBinding()" [disabled]="agentState.taskActive">Unbind</button>
+                    <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive || activeTaskElsewhere" maxlength="128" placeholder="For example: selected bastion host">
+                    <button class="btn btn-outline-secondary btn-sm mt-2" (click)="clearBinding()" [disabled]="agentState.taskActive || activeTaskElsewhere">Unbind</button>
                 </div>
             </div>
 
@@ -62,6 +64,38 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </details>
 
             <div class="agent-chat">
+                <div class="agent-session-toolbar">
+                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="newSession()" [disabled]="!agentState.storageReady || sessionNavigationBusy || startingTask">New session</button>
+                    <span class="agent-muted" *ngIf="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== agentState.selectedSessionId">
+                        {{ activeTaskSessionTitle }} is {{ activeTaskStatus }}. It remains active while you view this session.
+                        <button class="btn btn-sm btn-link" type="button" (click)="openActiveTask()">Open active task</button>
+                        <button class="btn btn-sm btn-link" type="button" (click)="stopTask()" [disabled]="!canStopActiveTask">Stop task</button>
+                    </span>
+                </div>
+                <div class="agent-storage-warning" role="status" *ngIf="agentState.unboundReviewCount">
+                    {{ agentState.unboundReviewCount }} terminal review{{ agentState.unboundReviewCount === 1 ? '' : 's' }} from the previous run must be rebound before Agent commands can be sent. Open each session marked Review required and bind its original terminal; other PTYs unlock for Agent use after their identity is established.
+                </div>
+                <div class="agent-session-list" *ngIf="agentState.sessions.length">
+                    <div class="agent-session-row" *ngFor="let session of agentState.sessions">
+                        <button class="agent-session-open" type="button" (click)="switchSession(session.id)" [disabled]="sessionNavigationBusy || startingTask" [class.agent-session-selected]="session.id === agentState.selectedSessionId" [title]="session.title">
+                            <strong>{{ session.title }}</strong>
+                            <small>{{ storedSessionStatus(session) }}</small>
+                        </button>
+                        <button class="agent-copy-button" type="button" (click)="renameSession(session)" title="Rename session" aria-label="Rename session"><span class="fas fa-edit"></span></button>
+                        <button class="agent-copy-button" type="button" (click)="confirmDeleteSession(session)" [disabled]="!isSessionDeletable(session)" [title]="isSessionDeletable(session) ? 'Delete session' : sessionDeleteReason(session)" aria-label="Delete session"><span class="fas fa-trash"></span></button>
+                        <input type="checkbox" [checked]="selectedForDeletion.has(session.id)" [disabled]="!isSessionDeletable(session)" (change)="toggleSessionDeletion(session.id, $event)" [attr.aria-label]="'Select ' + session.title + ' for deletion'">
+                    </div>
+                </div>
+                <div class="agent-storage-usage agent-muted">Agent storage: {{ storageUsageLabel }} · {{ agentState.storageUsage.sessions }}/50 sessions</div>
+                <div class="agent-storage-warning" *ngIf="agentState.storageUsage.warning">Agent history is using {{ storageUsageLabel }}. Delete eligible sessions to make room; history is never removed automatically.</div>
+                <div class="agent-storage-error" role="alert" *ngIf="agentState.storageError">
+                    {{ agentState.storageError }}
+                    <button class="btn btn-sm btn-outline-secondary mt-1" type="button" (click)="retryStorage()">Retry storage</button>
+                </div>
+                <div class="agent-session-bulk" *ngIf="selectedForDeletion.size">
+                    <span>{{ selectedForDeletion.size }} selected</span>
+                    <button class="btn btn-sm btn-outline-danger" type="button" (click)="confirmDeleteSelected()">Delete selected</button>
+                </div>
                 <ng-container *ngIf="agentState.thread as thread; else emptyState">
                     <div class="agent-thread-summary">
                         <div class="agent-thread-heading">
@@ -69,6 +103,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                             <span class="agent-thread-status">{{ threadStatusLabel }}</span>
                         </div>
                         <div class="agent-muted" *ngIf="thread.targetLabel">Bound to {{ thread.targetLabel }}</div>
+                        <div class="agent-muted" *ngIf="agentState.pendingReview && !agentState.reviewTargetBound">Bind the terminal that received this command before resolving the review.</div>
+                        <button class="btn btn-sm btn-outline-secondary mt-2" *ngIf="thread.status === 'pausedRestart' && !agentState.pendingReview" type="button" (click)="continuePausedTask()" [disabled]="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== thread.id">Continue task</button>
                     </div>
                     <div class="agent-timeline agent-conversation">
                         <ng-container *ngFor="let item of conversationItems; trackBy: trackTimelineItem">
@@ -156,20 +192,21 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 <pre *ngIf="review.snapshotAvailable">{{ review.snapshot }}</pre>
                 <div class="agent-muted" *ngIf="!review.snapshotAvailable">The terminal screen could not be captured.</div>
                 <div class="agent-settings-buttons">
-                    <button class="btn btn-primary btn-sm" (click)="continueAfterReview()" [disabled]="agentState.busy || !bindingValid">I reviewed it; continue</button>
-                    <button class="btn btn-outline-secondary btn-sm" (click)="endTaskAfterReview()" [disabled]="agentState.busy">End task</button>
+                    <button class="btn btn-primary btn-sm" (click)="continueAfterReview()" [disabled]="agentState.busy || activeTaskElsewhere || !agentState.reviewTargetBound">I reviewed it; continue</button>
+                    <button class="btn btn-outline-secondary btn-sm" (click)="endTaskAfterReview()" [disabled]="agentState.busy || activeTaskElsewhere || !agentState.reviewTargetBound">End task</button>
                 </div>
             </section>
 
             <form class="agent-composer" (ngSubmit)="startTask()">
-                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Ask a question or describe a task"></textarea>
+                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" (ngModelChange)="onDraftChanged($event)" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Ask a question or describe a task"></textarea>
                 <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
                 <div class="agent-composer-footer">
                     <span class="agent-muted" *ngIf="editingQuestion">Editing a previous question; starting creates a new task.</span>
+                    <span class="agent-muted" *ngIf="draftSaveState">{{ draftSaveState }}</span>
                     <span class="agent-muted" *ngIf="agentState.busy">Working…</span>
                     <span class="agent-muted" *ngIf="agentState.taskActive && !agentState.busy">Task active</span>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.busy" (click)="stopTask()">Stop</button>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.taskActive && !agentState.busy && !agentState.pendingApproval && !agentState.pendingReview" (click)="stopTask()">End task</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.busy" (click)="stopTask()" [disabled]="agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing'" [title]="agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing' ? 'The approved PTY action is not interrupted; wait for its review state.' : 'Stop this task'">{{ agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing' ? 'Command in progress' : 'Stop' }}</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.taskActive && !agentState.busy" (click)="stopTask()">Stop task</button>
                     <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="editingQuestion" (click)="cancelQuestionEdit()">Cancel edit</button>
                     <button class="btn btn-primary btn-sm" type="submit" [disabled]="!canStartTask">{{ editingQuestion ? 'Start new task' : 'Start task' }}</button>
                 </div>
@@ -195,6 +232,18 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-insecure-warning { color: var(--bs-warning); font-size: 12px; }
         .agent-settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .agent-chat { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px; }
+        .agent-session-toolbar, .agent-session-bulk { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+        .agent-session-toolbar .agent-muted { min-width: 0; }
+        .agent-session-list { display: flex; flex-direction: column; gap: 3px; max-height: 150px; overflow: auto; margin-bottom: 8px; }
+        .agent-session-row { display: flex; align-items: center; gap: 3px; min-width: 0; }
+        .agent-session-open { display: flex; flex: 1 1 auto; min-width: 0; flex-direction: column; align-items: flex-start; overflow: hidden; padding: 5px 7px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--theme-fg); text-align: left; }
+        .agent-session-open strong { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-session-open small { color: var(--theme-fg-more-2); font-size: 10px; }
+        .agent-session-selected { border-color: var(--theme-primary); background: var(--theme-bg-more-2); }
+        .agent-storage-warning, .agent-storage-error { margin-bottom: 8px; padding: 7px; border-radius: 4px; font-size: 12px; }
+        .agent-storage-warning { background: var(--theme-bg-more-2); color: var(--bs-warning); }
+        .agent-storage-error { background: var(--theme-bg-more-2); color: var(--bs-danger); }
+        .agent-storage-usage { margin-bottom: 6px; }
         .agent-empty-state { padding: 18px 8px; color: var(--theme-fg-more-2); text-align: center; }
         .agent-thread-summary { padding: 2px 2px 10px; border-bottom: 1px solid var(--theme-secondary); }
         .agent-thread-heading, .agent-timeline-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -268,7 +317,14 @@ export class AgentSidebarComponent extends BaseComponent {
     copiedMessageId = ''
     copyFeedback = ''
     editingQuestion = false
+    draftSaveState = ''
+    sessionNavigationBusy = false
+    startingTask = false
+    selectedForDeletion = new Set<string>()
     private clockNow = Date.now()
+    private draftTimer: number|null = null
+    private lastSelectedSessionId: string|null = null
+    private startPendingSessionId: string|null = null
 
     @ViewChild('hostLabelInput') private hostLabelInput?: ElementRef<HTMLInputElement>
     @ViewChild('agentPromptInput') private agentPromptInput?: ElementRef<HTMLTextAreaElement>
@@ -297,18 +353,39 @@ export class AgentSidebarComponent extends BaseComponent {
                 this.hostLabel = ''
             } else if (!binding.valid) {
                 this.bindingMessage = 'The terminal session changed or closed. Bind the focused terminal again.'
+            } else if (!this.activeTaskElsewhere) {
+                this.hostLabel = this.agentState.thread?.targetLabel ?? ''
             }
         })
         this.subscribeUntilDestroyed(this.coordinator.state$, state => {
             this.agentState = state
+            if (this.startPendingSessionId && state.activeTaskSessionId === this.startPendingSessionId) {
+                this.startPendingSessionId = null
+                this.startingTask = false
+            }
+            if (state.selectedSessionId !== this.lastSelectedSessionId) {
+                this.lastSelectedSessionId = state.selectedSessionId
+                this.editingQuestion = false
+                this.prompt = state.sessions.find(session => session.id === state.selectedSessionId)?.draft ?? ''
+                this.draftSaveState = this.prompt ? 'Draft saved' : ''
+                if (!this.activeTaskElsewhere) {
+                    this.hostLabel = state.sessions.find(session => session.id === state.selectedSessionId)?.thread?.targetLabel ?? ''
+                }
+            }
         })
         this.clockSubscription.add(interval(1000).subscribe(() => {
             this.clockNow = Date.now()
         }))
         this.watchFocusedPane()
+        void this.coordinator.initialize()
     }
 
     ngOnDestroy (): void {
+        if (this.draftTimer !== null) {
+            window.clearTimeout(this.draftTimer)
+            this.draftTimer = null
+            void this.coordinator.saveDraft(this.prompt, this.agentState.selectedSessionId).catch(() => undefined)
+        }
         this.focusSubscriptions.unsubscribe()
         this.clockSubscription.unsubscribe()
         super.ngOnDestroy()
@@ -322,17 +399,45 @@ export class AgentSidebarComponent extends BaseComponent {
         return this.target.isValid()
     }
 
+    get activeTaskElsewhere (): boolean {
+        return !!this.agentState.activeTaskSessionId && this.agentState.activeTaskSessionId !== this.agentState.selectedSessionId
+    }
+
+    get activeTaskSessionTitle (): string {
+        const session = this.agentState.sessions.find(item => item.id === this.agentState.activeTaskSessionId)
+        return session?.title ?? 'The active task'
+    }
+
+    get activeTaskStatus (): string {
+        const session = this.agentState.sessions.find(item => item.id === this.agentState.activeTaskSessionId)
+        return session ? this.storedSessionStatus(session) : 'running'
+    }
+
+    get canStopActiveTask (): boolean {
+        const session = this.agentState.sessions.find(item => item.id === this.agentState.activeTaskSessionId)
+        return !!this.agentState.activeTaskSessionId
+            && (!session?.thread || !['executing', 'observing'].includes(session.thread.status))
+    }
+
     get canStartTask (): boolean {
-        return isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)
+        return this.agentState.storageReady
+            && !this.agentState.storageError
+            && (!this.agentState.activeTaskSessionId || this.agentState.activeTaskSessionId === this.agentState.selectedSessionId)
+            && isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)
             && !!this.model.trim()
             && !!this.apiKey.trim()
             && !!this.prompt.trim()
+            && !this.startingTask
+            && !this.sessionNavigationBusy
             && !this.agentState.busy
             && !this.agentState.taskActive
+            && !this.agentState.pendingReview
+            && (!this.agentState.thread || ['completed', 'failed', 'cancelled'].includes(this.agentState.thread.status))
     }
 
     get canEditPrompt (): boolean {
-        return !this.agentState.busy && !this.agentState.taskActive
+        return this.agentState.storageReady && !this.agentState.storageError && !this.startingTask
+            && !this.sessionNavigationBusy && !this.agentState.busy && !this.agentState.taskActive
     }
 
     get timelineItems (): AgentTimelineItem[] {
@@ -380,6 +485,7 @@ export class AgentSidebarComponent extends BaseComponent {
             case 'observing': return 'Checking terminal output'
             case 'waitingReview': return 'Review needed'
             case 'pausedDisconnected': return 'Paused · terminal disconnected'
+            case 'pausedRestart': return 'Paused after restart'
             case 'completed': return 'Completed'
             case 'failed': return 'Failed'
             case 'cancelled': return 'Stopped'
@@ -492,21 +598,35 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     editQuestion (text: string|undefined): void {
-        if (!text || !this.canEditPrompt) {
+        if (!text || !this.canEditPrompt || this.sessionNavigationBusy) {
             return
         }
-        this.prompt = text
-        this.editingQuestion = true
-        window.setTimeout(() => {
-            const input = this.agentPromptInput?.nativeElement
-            input?.focus()
-            input?.setSelectionRange(input.value.length, input.value.length)
+        this.sessionNavigationBusy = true
+        const sourceSessionId = this.agentState.selectedSessionId
+        const sourceDraft = this.prompt
+        void (async () => {
+            await this.flushDraft(sourceSessionId, sourceDraft)
+            if (this.agentState.selectedSessionId !== sourceSessionId) { return }
+            await this.coordinator.createNewSession()
+            this.prompt = text
+            this.editingQuestion = true
+            this.onDraftChanged(text)
+            window.setTimeout(() => {
+                const input = this.agentPromptInput?.nativeElement
+                input?.focus()
+                input?.setSelectionRange(input.value.length, input.value.length)
+            })
+        })().catch(error => {
+            this.connectionMessage = String(error)
+        }).finally(() => {
+            this.sessionNavigationBusy = false
         })
     }
 
     cancelQuestionEdit (): void {
         this.prompt = ''
         this.editingQuestion = false
+        this.onDraftChanged('')
     }
 
     private copyWithTextarea (text: string): boolean {
@@ -523,6 +643,21 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get taskBlockReason (): string {
+        if (!this.agentState.storageReady) {
+            return this.agentState.storageError ?? 'Opening persistent Agent storage.'
+        }
+        if (this.agentState.storageError) {
+            return this.agentState.storageError
+        }
+        if (this.agentState.activeTaskSessionId && this.agentState.activeTaskSessionId !== this.agentState.selectedSessionId) {
+            return 'Another session has the active task. Return to it and complete or stop it before starting here.'
+        }
+        if (this.agentState.pendingReview) {
+            return 'Resolve the pending terminal review first, or start a separate session.'
+        }
+        if (this.agentState.thread && !['completed', 'failed', 'cancelled'].includes(this.agentState.thread.status)) {
+            return 'Continue this paused task or create a new session before starting another task.'
+        }
         if (!isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)) {
             return 'Use HTTPS for remote model endpoints or enable Allow remote HTTP (insecure).'
         }
@@ -551,12 +686,25 @@ export class AgentSidebarComponent extends BaseComponent {
 
         const currentBinding = this.target.binding
         if (this.target.isValid(currentBinding) && currentBinding.terminal === terminal) {
+            if (currentBinding) {
+                this.coordinator.rememberCurrentBindingForSession(currentBinding)
+                if (this.agentState.pendingReview) {
+                    void this.coordinator.bindRestoredReview(currentBinding, this.hostLabel)
+                }
+            }
             this.bindingMessage = 'This terminal is already bound. Enter or edit the host label below.'
             this.focusHostLabel()
             return
         }
 
         if (this.target.bind(terminal)) {
+            const binding = this.target.binding
+            if (binding) {
+                this.coordinator.rememberCurrentBindingForSession(binding)
+                if (this.agentState.pendingReview) {
+                    void this.coordinator.bindRestoredReview(binding, this.hostLabel)
+                }
+            }
             this.hostLabel = ''
             this.bindingMessage = `Bound to ${terminal.displayTitle}. Enter the host label you confirmed in this terminal.`
             this.focusHostLabel()
@@ -567,6 +715,7 @@ export class AgentSidebarComponent extends BaseComponent {
 
     clearBinding (): void {
         this.target.clear()
+        this.coordinator.clearSelectedBinding()
         this.bindingMessage = 'Terminal unbound.'
     }
 
@@ -634,18 +783,38 @@ export class AgentSidebarComponent extends BaseComponent {
         if (!this.canStartTask) {
             return
         }
+        this.startingTask = true
+        const sessionId = this.agentState.selectedSessionId
+        this.startPendingSessionId = sessionId
         const task = this.prompt
+        const startNewThread = this.editingQuestion
         try {
+            await this.flushDraft(sessionId, task)
+            if (this.agentState.selectedSessionId !== sessionId) {
+                this.connectionMessage = 'The selected session changed before the task started. Review the current session and send again.'
+                return
+            }
             await this.coordinator.startTask(task, this.hostLabel, {
                 endpoint: this.endpoint.trim(),
                 model: this.model.trim(),
                 apiKey: this.apiKey,
                 allowInsecureHttp: this.allowInsecureHttp,
-            }, this.editingQuestion)
-            this.prompt = ''
-            this.editingQuestion = false
+            }, startNewThread, sessionId)
+            // startTask can remain pending while the Agent works. If the user switched
+            // sessions meanwhile, never clear or overwrite the newly visible draft.
+            if (this.agentState.selectedSessionId === sessionId) {
+                this.prompt = ''
+                this.editingQuestion = false
+                await this.coordinator.saveDraft('', sessionId)
+                this.draftSaveState = 'Draft saved'
+            }
         } catch (error) {
             this.connectionMessage = String(error)
+        } finally {
+            if (this.startPendingSessionId === sessionId) {
+                this.startPendingSessionId = null
+                this.startingTask = false
+            }
         }
     }
 
@@ -660,13 +829,23 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     continueAfterReview (): void {
-        this.coordinator.continueAfterReview().catch(error => {
+        this.coordinator.continueAfterReview(this.currentModelSettings(), this.hostLabel).catch(error => {
             this.connectionMessage = String(error)
         })
     }
 
     endTaskAfterReview (): void {
-        this.coordinator.endTaskAfterReview()
+        this.coordinator.endTaskAfterReview().catch(error => {
+            this.connectionMessage = String(error)
+        })
+    }
+
+    async continuePausedTask (): Promise<void> {
+        try {
+            await this.coordinator.continuePausedTask(this.currentModelSettings(), this.hostLabel)
+        } catch (error) {
+            this.connectionMessage = String(error)
+        }
     }
 
     retryModelRequest (): void {
@@ -677,6 +856,184 @@ export class AgentSidebarComponent extends BaseComponent {
 
     stopTask (): void {
         this.coordinator.stop()
+    }
+
+    async newSession (): Promise<void> {
+        if (this.sessionNavigationBusy || this.startingTask) { return }
+        this.sessionNavigationBusy = true
+        const sourceSessionId = this.agentState.selectedSessionId
+        const sourceDraft = this.prompt
+        try {
+            await this.flushDraft(sourceSessionId, sourceDraft)
+            if (this.agentState.selectedSessionId !== sourceSessionId) { return }
+            await this.coordinator.createNewSession()
+            this.prompt = ''
+            this.draftSaveState = ''
+        } catch (error) {
+            this.connectionMessage = String(error)
+        } finally {
+            this.sessionNavigationBusy = false
+        }
+    }
+
+    async retryStorage (): Promise<void> {
+        await this.coordinator.retryStorage()
+    }
+
+    async switchSession (sessionId: string): Promise<void> {
+        if (sessionId === this.agentState.selectedSessionId || this.sessionNavigationBusy || this.startingTask) { return }
+        this.sessionNavigationBusy = true
+        const sourceSessionId = this.agentState.selectedSessionId
+        const sourceDraft = this.prompt
+        try {
+            await this.flushDraft(sourceSessionId, sourceDraft)
+            if (this.agentState.selectedSessionId !== sourceSessionId) { return }
+            await this.coordinator.selectSession(sessionId)
+            if (this.agentState.selectedSessionId === sessionId && !this.activeTaskElsewhere) {
+                this.hostLabel = this.agentState.sessions.find(session => session.id === sessionId)?.thread?.targetLabel ?? ''
+            }
+        } catch (error) {
+            this.connectionMessage = String(error)
+        } finally {
+            this.sessionNavigationBusy = false
+        }
+    }
+
+    openActiveTask (): void {
+        const sessionId = this.agentState.activeTaskSessionId
+        if (sessionId) { void this.switchSession(sessionId) }
+    }
+
+    onDraftChanged (draft: string): void {
+        const sessionId = this.agentState.selectedSessionId
+        this.draftSaveState = draft ? 'Unsaved draft' : ''
+        if (this.draftTimer !== null) {
+            window.clearTimeout(this.draftTimer)
+        }
+        this.draftTimer = window.setTimeout(() => {
+            this.draftTimer = null
+            void this.coordinator.saveDraft(draft, sessionId).then(() => {
+                if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = 'Draft saved' }
+            }).catch(() => {
+                if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = 'Draft not saved' }
+            })
+        }, 300)
+    }
+
+    async flushDraft (
+        requestedSessionId: string|null = this.agentState.selectedSessionId,
+        draft = this.prompt,
+    ): Promise<void> {
+        if (this.draftTimer !== null) {
+            window.clearTimeout(this.draftTimer)
+            this.draftTimer = null
+        }
+        const selectedSession = this.agentState.sessions.find(session => session.id === requestedSessionId)
+        if (draft === (selectedSession?.draft ?? '')) { return }
+        if (!draft.trim() && !selectedSession) { return }
+        await this.coordinator.saveDraft(draft, requestedSessionId)
+        if (this.agentState.selectedSessionId === requestedSessionId) { this.draftSaveState = 'Draft saved' }
+    }
+
+    get storageUsageLabel (): string {
+        const megabytes = this.agentState.storageUsage.bytes / (1024 * 1024)
+        return `${megabytes.toFixed(1)} MiB of 100 MiB`
+    }
+
+    storedSessionStatus (session: StoredAgentSession): string {
+        if (!session.thread) { return 'Draft' }
+        if (this.hasUnresolvedAction(session)) { return 'Review required · terminal locked' }
+        switch (session.thread.status) {
+            case 'pausedRestart': return 'Paused after restart'
+            case 'waitingApproval': return 'Waiting for approval'
+            case 'waitingReview': return 'Waiting for review'
+            case 'planning':
+            case 'streaming':
+            case 'executing':
+            case 'observing': return 'Running'
+            case 'completed': return 'Completed'
+            case 'failed': return 'Failed'
+            case 'cancelled': return 'Stopped'
+            case 'pausedDisconnected': return 'Paused'
+        }
+        return 'Saved'
+    }
+
+    isSessionDeletable (session: StoredAgentSession): boolean {
+        if (!session.thread) { return true }
+        if (session.id === this.agentState.activeTaskSessionId) { return false }
+        if (['planning', 'streaming', 'waitingApproval', 'executing', 'observing', 'waitingReview', 'pausedRestart', 'pausedDisconnected'].includes(session.thread.status)) { return false }
+        const requested = new Set(session.thread.events
+            .filter(event => event.type === 'approvalRequested')
+            .map(event => event.type === 'approvalRequested' ? event.actionId : ''))
+        const outstandingApproval = [...requested].some(id => !session.thread!.events.some(event => event.type === 'approvalResolved' && event.actionId === id))
+        return !outstandingApproval && !this.hasUnresolvedAction(session)
+    }
+
+    sessionDeleteReason (session: StoredAgentSession): string {
+        if (session.id === this.agentState.activeTaskSessionId) { return 'Stop the active task first.' }
+        if (session.thread?.status === 'waitingApproval') { return 'Resolve or stop the pending approval first.' }
+        if (session.thread?.status === 'pausedRestart' || session.thread?.status === 'pausedDisconnected') { return 'Continue or finish the paused task first.' }
+        if (this.hasUnresolvedAction(session)) { return 'Review the dispatched terminal action first; its PTY remains locked.' }
+        return 'This session is active and cannot be deleted.'
+    }
+
+    async renameSession (session: StoredAgentSession): Promise<void> {
+        if (session.id === this.agentState.selectedSessionId) {
+            await this.flushDraft()
+        }
+        const title = window.prompt('Rename session', session.title)
+        if (title !== null) { void this.coordinator.renameSession(session.id, title) }
+    }
+
+    async confirmDeleteSession (session: StoredAgentSession): Promise<void> {
+        if (!this.isSessionDeletable(session)) { return }
+        if (session.id === this.agentState.selectedSessionId) {
+            await this.flushDraft()
+        }
+        const categories = session.thread ? 'conversation, draft, and activity records' : 'the unsent draft'
+        if (window.confirm(`Permanently delete “${session.title}” and ${categories}? This cannot be undone.`)) {
+            void this.coordinator.deleteSession(session.id).then(() => {
+                const selected = new Set(this.selectedForDeletion)
+                selected.delete(session.id)
+                this.selectedForDeletion = selected
+            })
+        }
+    }
+
+    toggleSessionDeletion (sessionId: string, event: Event): void {
+        const selected = new Set(this.selectedForDeletion)
+        if ((event.target as HTMLInputElement).checked) { selected.add(sessionId) } else { selected.delete(sessionId) }
+        this.selectedForDeletion = selected
+    }
+
+    async confirmDeleteSelected (): Promise<void> {
+        const sessions = this.agentState.sessions.filter(session => this.selectedForDeletion.has(session.id) && this.isSessionDeletable(session))
+        if (!sessions.length) { return }
+        if (sessions.some(session => session.id === this.agentState.selectedSessionId)) {
+            await this.flushDraft()
+        }
+        const names = sessions.map(session => `• ${session.title}`).join('\n')
+        if (window.confirm(`Permanently delete these sessions and their conversation, drafts, and activity records?\n\n${names}\n\nThis cannot be undone.`)) {
+            void (async () => {
+                for (const session of sessions) { await this.coordinator.deleteSession(session.id) }
+                this.selectedForDeletion = new Set()
+            })()
+        }
+    }
+
+    private hasUnresolvedAction (session: StoredAgentSession): boolean {
+        return !!session.thread?.events.some(event => event.type === 'commandSent'
+            && !session.thread!.events.some(candidate => candidate.type === 'reviewResolved' && candidate.actionId === event.actionId))
+    }
+
+    private currentModelSettings () {
+        return {
+            endpoint: this.endpoint.trim(),
+            model: this.model.trim(),
+            apiKey: this.apiKey,
+            allowInsecureHttp: this.allowInsecureHttp,
+        }
     }
 
     trackTimelineItem (_index: number, item: AgentTimelineItem): string {

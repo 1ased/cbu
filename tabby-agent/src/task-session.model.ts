@@ -6,6 +6,7 @@ export type AgentTaskStatus =
     | 'observing'
     | 'waitingReview'
     | 'pausedDisconnected'
+    | 'pausedRestart'
     | 'completed'
     | 'failed'
     | 'cancelled'
@@ -52,7 +53,7 @@ export interface AgentTaskApprovalRequestedEvent extends AgentTaskEventMetadata 
 export interface AgentTaskApprovalResolvedEvent extends AgentTaskEventMetadata {
     type: 'approvalResolved'
     actionId: string
-    decision: 'approved'|'rejected'
+    decision: 'approved'|'rejected'|'expired'
 }
 
 export interface AgentTaskCommandSentEvent extends AgentTaskEventMetadata {
@@ -68,6 +69,8 @@ export interface AgentTaskOutputObservedEvent extends AgentTaskEventMetadata {
     outputChanged: boolean
     manualInputDetected: boolean
     submissionError: boolean
+    snapshotAvailable?: boolean
+    recoveredAfterRestart?: boolean
     snapshot: string|null
 }
 
@@ -136,7 +139,7 @@ export interface AgentTaskApprovalRequestedInput {
 export interface AgentTaskApprovalResolvedInput {
     type: 'approvalResolved'
     actionId: string
-    decision: 'approved'|'rejected'
+    decision: 'approved'|'rejected'|'expired'
 }
 
 export interface AgentTaskCommandSentInput {
@@ -152,6 +155,8 @@ export interface AgentTaskOutputObservedInput {
     outputChanged: boolean
     manualInputDetected: boolean
     submissionError: boolean
+    snapshotAvailable?: boolean
+    recoveredAfterRestart?: boolean
     snapshot: string|null
 }
 
@@ -221,16 +226,17 @@ export interface CreateAgentTaskThreadOptions {
 }
 
 const allowedTransitions: Record<AgentTaskStatus, ReadonlySet<AgentTaskStatus>> = {
-    planning: new Set(['streaming', 'waitingApproval', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
-    streaming: new Set(['planning', 'waitingApproval', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
-    waitingApproval: new Set(['executing', 'planning', 'failed', 'cancelled', 'pausedDisconnected']),
-    executing: new Set(['observing', 'waitingReview', 'failed', 'pausedDisconnected']),
-    observing: new Set(['waitingReview', 'failed', 'pausedDisconnected']),
-    waitingReview: new Set(['planning', 'completed', 'failed', 'cancelled', 'pausedDisconnected']),
-    pausedDisconnected: new Set(['planning', 'failed', 'cancelled']),
-    completed: new Set(['planning']),
-    failed: new Set(['planning', 'cancelled']),
-    cancelled: new Set(),
+    planning: new Set(['streaming', 'waitingApproval', 'completed', 'failed', 'cancelled', 'pausedDisconnected', 'pausedRestart']),
+    streaming: new Set(['planning', 'waitingApproval', 'completed', 'failed', 'cancelled', 'pausedDisconnected', 'pausedRestart']),
+    waitingApproval: new Set(['executing', 'planning', 'failed', 'cancelled', 'pausedDisconnected', 'pausedRestart']),
+    executing: new Set(['observing', 'waitingReview', 'failed', 'pausedDisconnected', 'pausedRestart']),
+    observing: new Set(['waitingReview', 'failed', 'pausedDisconnected', 'pausedRestart']),
+    waitingReview: new Set(['planning', 'completed', 'failed', 'cancelled', 'pausedDisconnected', 'pausedRestart']),
+    pausedDisconnected: new Set(['planning', 'failed', 'cancelled', 'pausedRestart']),
+    pausedRestart: new Set(['planning', 'failed', 'cancelled']),
+    completed: new Set(['planning', 'pausedRestart']),
+    failed: new Set(['planning', 'cancelled', 'pausedRestart']),
+    cancelled: new Set(['planning', 'pausedRestart']),
 }
 
 export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): AgentTaskThread {
@@ -278,7 +284,7 @@ export function createAgentTaskThread (options: CreateAgentTaskThreadOptions): A
     }
     return {
         id: threadId,
-        title: goal.split(/\r?\n/, 1)[0].slice(0, 80),
+        title: [...goal.replace(/\s+/g, ' ').trim()].slice(0, 32).join(''),
         targetBindingId: hasTargetBinding ? targetBindingId : null,
         targetLabel: hasTargetBinding ? targetLabel : null,
         targetSessionGeneration: hasTargetBinding ? options.targetSessionGeneration : null,
