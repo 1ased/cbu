@@ -479,8 +479,8 @@ export class AgentCoordinatorService {
 
     async continuePausedTask (settings: AgentModelSettings, targetLabel = ''): Promise<void> {
         const thread = this.state.thread
-        if (!thread || thread.status !== 'pausedRestart' || this.state.pendingReview || this.state.busy
-            || (this.state.activeTaskSessionId && this.state.activeTaskSessionId !== thread.id)) {
+        if (!thread || thread.status !== 'pausedRestart' || !!this.state.pendingReview || this.state.busy
+            || (!!this.state.activeTaskSessionId && this.state.activeTaskSessionId !== thread.id)) {
             return
         }
         if (!this.state.storageReady || this.state.storageError) {
@@ -540,7 +540,7 @@ export class AgentCoordinatorService {
 
     async bindRestoredReview (binding: AgentTerminalBinding, targetLabel: string): Promise<void> {
         const review = this.state.pendingReview
-        if (!review || this.state.activeTaskSessionId && this.state.activeTaskSessionId !== this.state.selectedSessionId
+        if (!review || !!this.state.activeTaskSessionId && this.state.activeTaskSessionId !== this.state.selectedSessionId
             || !this.target.isValid(binding)) { return }
         this.binding = binding
         if (this.state.thread) { this.sessionBindings.set(this.state.thread.id, binding) }
@@ -1507,7 +1507,7 @@ export class AgentCoordinatorService {
     }
 
     private restoreVisibleBindingIfIdle (finishedThreadId: string): void {
-        if (this.state.activeTaskSessionId || this.state.selectedSessionId === finishedThreadId) { return }
+        if (!!this.state.activeTaskSessionId || this.state.selectedSessionId === finishedThreadId) { return }
         const selectedThread = this.state.thread
         const selectedSessionId = this.state.selectedSessionId
         const selectedBinding = selectedSessionId

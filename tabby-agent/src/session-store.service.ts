@@ -99,7 +99,7 @@ export class AgentSessionStoreService {
             const meta = transaction.objectStore(META_STORE)
             return new Promise<AgentSessionUsage>((resolve, reject) => {
                 let existing: StoredAgentSession|null = null
-                let lastViewed: { key: string, value: string }|undefined
+                let lastViewed: { key: string, value: string }|undefined = undefined
                 let ready = 0
                 let failure: Error|null = null
                 const finishRead = (): void => {
