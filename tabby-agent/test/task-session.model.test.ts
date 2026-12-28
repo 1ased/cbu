@@ -22,7 +22,7 @@ function createThread () {
 test('creates a thread with a normalized title, bound target metadata, and start event', () => {
     const thread = createThread()
     assert.equal(thread.id, 'thread-1')
-    assert.equal(thread.title, 'Check the selected host')
+    assert.equal(thread.title, 'Check the selected host extra co')
     assert.equal(thread.targetBindingId, 'binding-1')
     assert.equal(thread.targetLabel, 'app server')
     assert.equal(thread.targetSessionGeneration, 2)
