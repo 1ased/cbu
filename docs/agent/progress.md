@@ -44,6 +44,7 @@ Clarification confirmed 2026-12-28: after a restart, temporarily withhold termin
 - Latest response and chronological conversation build passed Actions run 51584233202. Desktop acceptance remains pending.
 - Commit `a9c5bfbd` passed Actions run 51769189970, including Windows x64 packaging and portable plugin-entry verification. The user accepted Stage 1 desktop checks on its portable build. Stage 2 implementation is underway; its validation is still pending.
 - Stage 2 Actions run 52261411942 reached the unit tests after the SSH check passed. 114 of 115 tests passed; the sole failure expected the old first-line title while the approved roadmap now requires a normalized 32-character title. Typings, lint, and packaging were skipped. The stale assertion is being aligned before rerunning the workflow.
+- Follow-up Actions run 52261809446 passed the SSH check and all 115 unit tests, then failed in Build typings: the session store had a helper name collision and incomplete IndexedDB promise typing. Lint and packaging were skipped. Both typing issues are corrected in the current follow-up; the workflow must pass before desktop acceptance.
 
 ## User-confirmed constraints
 

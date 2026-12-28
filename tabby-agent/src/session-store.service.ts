@@ -80,7 +80,7 @@ export class AgentSessionStoreService {
                         if (updatedBytes + reservedForOtherSessions > MAX_TOTAL_BYTES) {
                             throw new Error('Agent storage is full. Delete an eligible session to continue; existing history was preserved.')
                         }
-                        result = this.usage(count, updatedBytes)
+                        result = this.makeUsage(count, updatedBytes)
                         store.put(safeSession)
                     } catch (error) {
                         failure = error instanceof Error ? error : new Error(String(error))
@@ -196,7 +196,7 @@ export class AgentSessionStoreService {
 
     private openDatabase (): Promise<IDBDatabase> {
         if (!this.database) {
-            this.database = new Promise((resolve, reject) => {
+            this.database = new Promise<IDBDatabase>((resolve, reject) => {
                 if (typeof indexedDB === 'undefined') {
                     reject(new Error('Persistent Agent sessions are unavailable in this application environment.'))
                     return
@@ -219,7 +219,7 @@ export class AgentSessionStoreService {
                 throw error
             })
         }
-        return this.database
+        return this.database!
     }
 
     private readAll (db: IDBDatabase): Promise<StoredAgentSession[]> {
@@ -313,10 +313,10 @@ export class AgentSessionStoreService {
 
     private calculateUsage (sessions: StoredAgentSession[]): AgentSessionUsage {
         const bytes = sessions.reduce((total, session) => total + this.payloadBytes(session), 0)
-        return this.usage(sessions.length, bytes)
+        return this.makeUsage(sessions.length, bytes)
     }
 
-    private usage (sessions: number, bytes: number): AgentSessionUsage {
+    private makeUsage (sessions: number, bytes: number): AgentSessionUsage {
         return { sessions, bytes, warning: bytes >= WARNING_BYTES }
     }
 
