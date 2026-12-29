@@ -13,7 +13,7 @@ This file records settled choices. The single current route and status are in pl
 7. The current terminal_step function is the first tool implementation; the target architecture is a model-independent tool boundary. The first tool catalog remains limited to terminal_step.
 8. Tool results return to the conversation loop. The Agent must interpret results and produce a user-facing answer or a clear next step.
 9. Do not expose hidden model reasoning. Show concise progress and real actions only.
-10. User questions and Agent answers are paired chronologically. Copy controls, prompt editing into a new task, and native text selection are existing behaviors to preserve and verify.
+10. User questions and Agent answers are paired chronologically. Copy controls and native text selection remain supported. Only the latest question can be edited, and sending that edit replaces its answer in the same session while preserving earlier turns.
 11. Do not write Agent prompts or explanations to the terminal. Sidebar paste must not leak into the PTY.
 
 ## Selected roadmap decisions
@@ -62,7 +62,7 @@ This file records settled choices. The single current route and status are in pl
 49. Define the 100 MiB cap as the UTF-8 serialized payload size of all persisted session metadata, messages, events, drafts, and terminal observations. Exclude IndexedDB index/engine overhead; if the browser's actual quota rejects writes earlier, apply the same safe storage-failure behavior.
 50. Keep session export/import and backup/restore across profiles, reinstalls, or machines outside Stage 2. Stage 2 preserves sessions across restarts and schema upgrades within the same Tabby data profile; discuss portability separately.
 51. Generate a session's initial title without an extra model request: normalize whitespace in the first sent question and take its first 32 characters. Never overwrite a title after the user manually renames it.
-52. Editing an earlier user question creates a new session with the selected text as an unsent draft. The original session remains unchanged; sending requires an explicit user action.
+52. Only the latest user question in the selected session can be edited. Sending the edit replaces that latest turn's question and answer in the same session; earlier turns remain unchanged. If that turn already dispatched a terminal command, disable editing to prevent repeating side effects. Editing an active model response stops the model turn first and never interrupts an in-flight terminal command.
 53. Autosave per-thread drafts 300 ms after typing pauses. Flush before session switching or send, and show saving/saved state. Restore only the latest successfully persisted draft and never auto-submit it.
 54. Show primary session states for draft, running, waiting approval, waiting review, paused after restart, stopped, and completed. Display any PTY Agent-write lock independently from task lifecycle state.
 55. If a dispatched action remains unresolved after restart, keep its session paused. Because its original PTY cannot be identified until the user rebinds it, temporarily withhold terminal tools globally while any restored review target remains unbound. After rebinding, permit read-only observation but block Agent writes to that exact PTY until manual review clears the action; once all restored targets are identified, other PTYs remain usable. Ordinary chat remains available throughout.

@@ -41,7 +41,7 @@ This document defines component boundaries and safety contracts. The approved ro
 
 - Conversation events contain user messages and assistant answers in chronological order, with streaming deltas consolidated into the corresponding answer.
 - The activity view contains actual progress, approvals, dispatched commands, terminal observations, review results, and errors. Generic task-start, streaming, or completion lifecycle events appear only as status, not as activity entries.
-- Streaming and final messages use consistent Markdown rendering. User and assistant messages support copy, prompt editing starts a new task, and conversation/command text remains natively selectable.
+- Streaming and final messages use consistent Markdown rendering. User and assistant messages support copy, only the latest question can be edited, and sending an edit regenerates its answer in the same session while preserving earlier turns. Editing never repeats a dispatched terminal action. Conversation/command text remains natively selectable.
 - The activity area shows elapsed time and collapses after the task's final response. Hidden model reasoning is never rendered.
 - Source and confidence are visible when reporting command outcomes or changed files; model claims are not presented as independently verified filesystem changes.
 

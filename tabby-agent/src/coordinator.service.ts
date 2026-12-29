@@ -407,24 +407,63 @@ export class AgentCoordinatorService {
         const normalizedTitle = title.replace(/\s+/g, ' ').trim().slice(0, 80)
         if (!record || !normalizedTitle) { return }
         const updatedAt = Date.now()
-        const updatedThread = record.thread ? { ...record.thread, title: normalizedTitle, updatedAt } : null
-        const updated = { ...record, title: normalizedTitle, thread: updatedThread, titleManuallySet: true, updatedAt }
+        const cached = this.sessionRuntime.get(sessionId)
+        const latestThread = this.state.selectedSessionId === sessionId
+            ? this.state.thread
+            : cached?.thread ?? record.thread
+        const updatedThread = latestThread ? { ...latestThread, title: normalizedTitle, updatedAt } : null
+        const updated: StoredAgentSession = {
+            ...record,
+            title: normalizedTitle,
+            thread: updatedThread,
+            titleManuallySet: true,
+            updatedAt,
+        }
+        const optimisticSessions = this.state.sessions.map(session => session.id === sessionId ? updated : session)
+        if (cached) {
+            this.sessionRuntime.set(sessionId, {
+                ...cached,
+                thread: updatedThread,
+                sessions: optimisticSessions,
+            })
+        }
+        this.stateChanged.next({
+            ...this.state,
+            thread: this.state.selectedSessionId === sessionId ? updatedThread : this.state.thread,
+            sessions: optimisticSessions,
+        })
         try {
             const { usage, savedRecord } = await this.saveSessionRecord(updated)
-            if (this.pendingSessionWrites.has(sessionId) || this.deletingSessionIds.has(sessionId)) { return }
-            const cached = this.sessionRuntime.get(sessionId)
-            if (cached && savedRecord.thread) {
-                this.sessionRuntime.set(sessionId, { ...cached, thread: savedRecord.thread })
+            if (this.deletingSessionIds.has(sessionId)) { return }
+            const latestRecord = this.state.sessions.find(session => session.id === sessionId) ?? savedRecord
+            const latestRuntimeThread = this.state.selectedSessionId === sessionId
+                ? this.state.thread
+                : this.sessionRuntime.get(sessionId)?.thread ?? latestRecord.thread
+            const finalThread = latestRuntimeThread
+                ? { ...latestRuntimeThread, title: normalizedTitle }
+                : savedRecord.thread
+            const finalRecord: StoredAgentSession = {
+                ...latestRecord,
+                title: normalizedTitle,
+                thread: finalThread,
+                titleManuallySet: true,
+                updatedAt: Math.max(latestRecord.updatedAt, updatedAt),
+            }
+            const sessions = this.state.sessions.map(session => session.id === sessionId ? finalRecord : session)
+            const runtime = this.sessionRuntime.get(sessionId)
+            if (runtime) {
+                this.sessionRuntime.set(sessionId, { ...runtime, thread: finalThread, sessions, storageUsage: usage })
             }
             this.stateChanged.next({
                 ...this.state,
-                thread: this.state.selectedSessionId === sessionId ? savedRecord.thread : this.state.thread,
-                sessions: this.state.sessions.map(session => session.id === sessionId ? savedRecord : session),
+                thread: this.state.selectedSessionId === sessionId ? finalThread : this.state.thread,
+                sessions,
                 storageUsage: usage,
                 storageError: this.storageErrorAfterPendingWrites(),
             })
         } catch (error) {
             this.patch({ storageError: String(error) })
+            throw error
         }
     }
 
@@ -440,9 +479,21 @@ export class AgentCoordinatorService {
             this.sessionRuntime.delete(sessionId)
             this.sessionBindings.delete(sessionId)
             if (this.state.selectedSessionId === sessionId) {
-                const next = sessions.at(0) ?? null
+                const next = sessions.find(session => session.id !== this.state.activeTaskSessionId) ?? null
+                const nextSelectedSessionId = next?.id ?? this.newId()
                 const cachedNext = next ? this.sessionRuntime.get(next.id) : null
-                const nextState = cachedNext ?? this.stateForStoredSession(next, false)
+                const restoredNextState = cachedNext ?? this.stateForStoredSession(next, false)
+                // A deleted selected thread must never carry its running/busy flags into
+                // the replacement composer. An active task is never chosen as next here.
+                const nextState = {
+                    ...restoredNextState,
+                    busy: false,
+                    streamingText: '',
+                    pendingApproval: null,
+                    taskActive: false,
+                    activeTaskSessionId: this.state.activeTaskSessionId,
+                    error: null,
+                }
                 const nextBinding = next ? this.sessionBindings.get(nextState.thread?.id ?? next.id) ?? null : null
                 const activeTaskIsVisibleElsewhere = !!this.state.activeTaskSessionId && this.state.activeTaskSessionId !== next?.id
                 if (!activeTaskIsVisibleElsewhere) {
@@ -454,7 +505,7 @@ export class AgentCoordinatorService {
                     ...this.state,
                     ...nextState,
                     sessions,
-                    selectedSessionId: next?.id ?? null,
+                    selectedSessionId: nextSelectedSessionId,
                     storageReady: this.state.storageReady,
                     storageUsage: usage,
                     storageError: null,
@@ -464,7 +515,16 @@ export class AgentCoordinatorService {
                 if (!this.state.activeTaskSessionId) {
                     this.modelHistory = nextState.thread ? this.rebuildModelHistory(nextState.thread) : []
                 }
-                this.draftOnlySessionId = nextState.thread ? null : next?.id ?? null
+                this.draftOnlySessionId = nextState.thread ? null : nextSelectedSessionId
+                if (!next) {
+                    this.sessionRuntime.set(nextSelectedSessionId, {
+                        ...nextState,
+                        selectedSessionId: nextSelectedSessionId,
+                        sessions,
+                        storageUsage: usage,
+                        storageError: null,
+                    })
+                }
                 await this.saveLastViewed(next?.id ?? null)
             } else {
                 this.patch({ sessions, storageUsage: usage })
@@ -598,8 +658,8 @@ export class AgentCoordinatorService {
         goal: string,
         targetLabel: string,
         settings: AgentModelSettings,
-        startNewThread = false,
         expectedSessionId?: string|null,
+        replaceLatestTurnId?: string|null,
     ): Promise<void> {
         await this.initialize()
         if (expectedSessionId && expectedSessionId !== this.state.selectedSessionId) {
@@ -614,7 +674,8 @@ export class AgentCoordinatorService {
         }
         const operationGeneration = ++this.taskOperationGeneration
         const previousThread = this.state.thread
-        const startingNewThread = startNewThread || !previousThread
+        const replacingLatestQuestion = !!replaceLatestTurnId
+        const startingNewThread = !previousThread
         const candidateBinding = !startingNewThread
             ? this.sessionBindings.get(previousThread.id) ?? null
             : this.target.binding
@@ -624,13 +685,29 @@ export class AgentCoordinatorService {
         if (!boundedGoal || boundedGoal.length > MAX_TASK_LENGTH) {
             throw new Error(`Task text must contain 1 to ${MAX_TASK_LENGTH} characters`)
         }
-        const continuingThread = !startNewThread && !!previousThread
+        const continuingThread = !replacingLatestQuestion && !!previousThread
             && ['completed', 'failed', 'cancelled'].includes(previousThread.status)
-        if (previousThread && !startNewThread && !continuingThread) {
+        if (replacingLatestQuestion) {
+            const latestQuestion = previousThread?.events.filter(event => event.type === 'userMessage').at(-1)
+            const latestTurn = previousThread?.turns.at(-1)
+            if (!previousThread || !latestQuestion || latestQuestion.type !== 'userMessage'
+                || latestQuestion.turnId !== replaceLatestTurnId || latestTurn?.id !== replaceLatestTurnId) {
+                throw new Error('The latest question changed before the edit was sent. Reload it and try again.')
+            }
+            if (previousThread.events.some(event => event.turnId === replaceLatestTurnId && event.type === 'commandSent')
+                || this.findUnresolvedAction(previousThread)) {
+                throw new Error('This question contains terminal work that cannot be replaced safely.')
+            }
+            if (this.state.activeTaskSessionId || this.state.taskActive || this.state.busy
+                || !['completed', 'failed', 'cancelled'].includes(previousThread.status)) {
+                throw new Error('Stop the current response before sending an edited question.')
+            }
+        }
+        if (previousThread && !replacingLatestQuestion && !continuingThread) {
             throw new Error('This task is paused. Continue it or create a new session before sending another task.')
         }
         const boundedTargetLabel = binding
-            ? requestedTargetLabel || (continuingThread ? previousThread.targetLabel ?? '' : '')
+            ? requestedTargetLabel || ((continuingThread || replacingLatestQuestion) ? previousThread?.targetLabel ?? '' : '')
             : ''
         if (boundedTargetLabel.length > MAX_TARGET_LABEL_LENGTH) {
             throw new Error('Enter the host label you confirmed in the terminal')
@@ -642,7 +719,41 @@ export class AgentCoordinatorService {
         this.approvedActions = 0
         this.terminalActionInFlight = false
         const createdAt = Date.now()
-        if (continuingThread) {
+        if (replacingLatestQuestion && previousThread) {
+            const latestTurn = previousThread.turns[previousThread.turns.length - 1]
+            const replacementTurn = { ...latestTurn, text: boundedGoal, createdAt }
+            const retainedEvents = previousThread.events.flatMap(event => {
+                if (event.turnId !== latestTurn.id) { return [event] }
+                if (event.type === 'threadStarted') { return [{ ...event, goal: boundedGoal }] }
+                return []
+            })
+            const replacementThread: AgentTaskThread = {
+                ...previousThread,
+                title: previousThread.turns.length === 1 && !this.state.sessions.find(session => session.id === previousThread.id)?.titleManuallySet
+                    ? [...boundedGoal.replace(/\s+/g, ' ').trim()].slice(0, 32).join('')
+                    : previousThread.title,
+                updatedAt: createdAt,
+                lastEventId: retainedEvents[retainedEvents.length - 1]?.id ?? previousThread.lastEventId,
+                turns: [...previousThread.turns.slice(0, -1), replacementTurn],
+                events: retainedEvents,
+            }
+            this.modelHistory = this.rebuildModelHistory(replacementThread)
+            this.currentTurnId = replacementTurn.id
+            if (binding) { this.sessionBindings.set(previousThread.id, binding) }
+            this.stateChanged.next({
+                ...this.state,
+                thread: replacementThread,
+                busy: false,
+                streamingText: '',
+                pendingApproval: null,
+                pendingReview: null,
+                reviewTargetBound: false,
+                taskActive: true,
+                activeTaskSessionId: previousThread.id,
+                error: null,
+            })
+            this.appendModelHistory({ role: 'user', content: boundedGoal })
+        } else if (continuingThread && previousThread) {
             this.modelHistory = this.rebuildModelHistory(previousThread)
             const turn: AgentTaskThread['turns'][number] = {
                 id: `${previousThread.id}:turn:${previousThread.turns.length + 1}`,
@@ -702,7 +813,7 @@ export class AgentCoordinatorService {
             this.appendModelHistory({ role: 'user', content: boundedGoal })
         }
         this.recordEvent({ type: 'userMessage', text: boundedGoal })
-        if (continuingThread) {
+        if (continuingThread || replacingLatestQuestion) {
             this.transitionThread('planning')
         }
         if (!continuingThread) {
@@ -1044,6 +1155,41 @@ export class AgentCoordinatorService {
             this.recordEvent({ type: 'approvalResolved', actionId: this.taskState.pendingApproval.id, decision: 'expired' })
         }
         this.finishTask(null, 'cancelled', !!this.taskState.pendingReview)
+    }
+
+    async prepareLatestQuestionEdit (
+        expectedSessionId: string|null,
+        messageId: string,
+    ): Promise<{ text: string, turnId: string }> {
+        await this.initialize()
+        if (!expectedSessionId || expectedSessionId !== this.state.selectedSessionId) {
+            throw new Error('The selected session changed before the question could be edited.')
+        }
+        const thread = this.state.thread
+        const latestQuestion = thread?.events.filter(event => event.type === 'userMessage').at(-1)
+        const latestTurn = thread?.turns.at(-1)
+        if (!thread || !latestQuestion || latestQuestion.id !== messageId || latestQuestion.type !== 'userMessage'
+            || latestQuestion.turnId !== latestTurn?.id) {
+            throw new Error('Only the latest question in this session can be edited.')
+        }
+        if (thread.events.some(event => event.turnId === latestQuestion.turnId && event.type === 'commandSent')) {
+            throw new Error('This question already dispatched a terminal command and cannot be edited, to avoid repeating it.')
+        }
+        if (this.findUnresolvedAction(thread) || this.state.pendingReview) {
+            throw new Error('Resolve the pending terminal review before editing this question.')
+        }
+        if (this.state.activeTaskSessionId) {
+            if (this.state.activeTaskSessionId !== thread.id
+                || !['planning', 'streaming', 'waitingApproval'].includes(thread.status)
+                || this.terminalActionInFlight) {
+                throw new Error('Wait for the current terminal action to finish before editing this question.')
+            }
+            this.stop()
+        } else if (this.state.busy || this.state.taskActive
+            || !['completed', 'failed', 'cancelled'].includes(thread.status)) {
+            throw new Error('This task cannot be edited in its current state.')
+        }
+        return { text: latestQuestion.text, turnId: latestQuestion.turnId }
     }
 
     private async requestNextStep (): Promise<void> {
