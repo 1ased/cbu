@@ -222,6 +222,10 @@ export class AgentCoordinatorService {
             await this.initialize()
             if (!this.storageIsHealthy()) { return }
         }
+        const hasPendingWork = this.pendingSessionWrites.size > 0
+            || this.pendingRestoreSaves.size > 0
+            || !!this.pendingLastViewed
+        if (!hasPendingWork && !this.state.storageError) { return }
         try {
             if ([...this.pendingSessionWrites.keys()].some(sessionId => this.deletingSessionIds.has(sessionId))) {
                 throw new Error('Wait for the session deletion to finish before retrying Agent storage.')
@@ -472,7 +476,7 @@ export class AgentCoordinatorService {
         if (!record || sessionId === this.state.activeTaskSessionId || this.deletingSessionIds.has(sessionId)) { return }
         this.deletingSessionIds.add(sessionId)
         try {
-            const usage = await this.store.delete(sessionId)
+            const usage = await this.store.delete(sessionId, this.state.storageUsage)
             this.pendingSessionWrites.delete(sessionId)
             this.pendingRestoreSaves.delete(sessionId)
             const sessions = this.state.sessions.filter(session => session.id !== sessionId)
@@ -508,7 +512,7 @@ export class AgentCoordinatorService {
                     selectedSessionId: nextSelectedSessionId,
                     storageReady: this.state.storageReady,
                     storageUsage: usage,
-                    storageError: null,
+                    storageError: this.storageErrorAfterPendingWrites(),
                     unboundReviewCount: this.terminalAdapter.unboundRestoredReviewCount,
                     reviewTargetBound: !activeTaskIsVisibleElsewhere && !!nextState.pendingReview && !!this.binding,
                 })
@@ -527,9 +531,12 @@ export class AgentCoordinatorService {
                 }
                 await this.saveLastViewed(next?.id ?? null)
             } else {
-                this.patch({ sessions, storageUsage: usage })
+                this.patch({
+                    sessions,
+                    storageUsage: usage,
+                    storageError: this.storageErrorAfterPendingWrites(),
+                })
             }
-            await this.retryStorage()
         } catch (error) {
             this.patch({ storageError: String(error) })
         } finally {
@@ -1626,7 +1633,7 @@ export class AgentCoordinatorService {
     }
 
     private storageErrorAfterPendingWrites (): string|null {
-        return this.pendingSessionWrites.size
+        return this.pendingSessionWrites.size || this.pendingRestoreSaves.size || this.pendingLastViewed
             ? this.state.storageError ?? 'Some Agent session changes are still unsaved. Retry storage before continuing.'
             : null
     }

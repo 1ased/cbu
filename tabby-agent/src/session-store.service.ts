@@ -31,6 +31,7 @@ export class AgentSessionStoreService {
     private database: Promise<IDBDatabase>|null = null
     private writeQueue = Promise.resolve()
     private readonly reservations = new Map<string, number>()
+    private readonly knownSessionBytes = new Map<string, number>()
 
     async list (): Promise<StoredAgentSession[]> {
         const db = await this.openDatabase()
@@ -55,7 +56,16 @@ export class AgentSessionStoreService {
                 const allRequest = store.getAll()
                 let failure: Error|null = null
                 let result: AgentSessionUsage|null = null
-                transaction.oncomplete = () => result ? resolve(result) : reject(new Error('Agent session storage write completed without a result.'))
+                let committedSizes: Map<string, number>|null = null
+                transaction.oncomplete = () => {
+                    if (!result || !committedSizes) {
+                        reject(new Error('Agent session storage write completed without a result.'))
+                        return
+                    }
+                    this.knownSessionBytes.clear()
+                    for (const [id, size] of committedSizes) { this.knownSessionBytes.set(id, size) }
+                    resolve(result)
+                }
                 transaction.onabort = () => reject(failure ?? new Error('Agent session storage transaction failed. Existing data was preserved.'))
                 transaction.onerror = () => undefined
                 allRequest.onerror = () => {
@@ -72,14 +82,16 @@ export class AgentSessionStoreService {
                         if (safeSession.thread && safeSession.thread.events.length > MAX_EVENTS_PER_SESSION) {
                             throw new Error('This session reached the 2,000 event limit. Delete an eligible session to free storage.')
                         }
-                        const totalBytes = all.reduce((total, record) => total + this.payloadBytes(record), 0)
-                        const updatedBytes = totalBytes - (existing ? this.payloadBytes(existing) : 0) + bytes
+                        committedSizes = new Map(all.map(record => [record.id, this.payloadBytes(record)]))
+                        const totalBytes = [...committedSizes.values()].reduce((total, size) => total + size, 0)
+                        const updatedBytes = totalBytes - (existing ? committedSizes.get(existing.id) ?? 0 : 0) + bytes
                         const reservedForOtherSessions = [...this.reservations.entries()]
                             .filter(([id]) => id !== session.id)
                             .reduce((total, [, reserved]) => total + reserved, 0)
                         if (updatedBytes + reservedForOtherSessions > MAX_TOTAL_BYTES) {
                             throw new Error('Agent storage is full. Delete an eligible session to continue; existing history was preserved.')
                         }
+                        committedSizes.set(safeSession.id, bytes)
                         result = this.makeUsage(count, updatedBytes)
                         store.put(safeSession)
                     } catch (error) {
@@ -91,7 +103,7 @@ export class AgentSessionStoreService {
         })
     }
 
-    async delete (id: string): Promise<AgentSessionUsage> {
+    async delete (id: string, previousUsage: AgentSessionUsage): Promise<AgentSessionUsage> {
         return this.serializeWrite(async () => {
             const db = await this.openDatabase()
             const transaction = db.transaction([SESSION_STORE, META_STORE], 'readwrite')
@@ -100,26 +112,42 @@ export class AgentSessionStoreService {
             return new Promise<AgentSessionUsage>((resolve, reject) => {
                 let existing: StoredAgentSession|null = null
                 let lastViewed: { key: string, value: string }|undefined = undefined
+                let sessionCount = 0
                 let ready = 0
                 let failure: Error|null = null
+                let result: AgentSessionUsage|null = null
+                transaction.oncomplete = () => {
+                    if (!result) {
+                        reject(new Error('Agent session deletion completed without a result.'))
+                        return
+                    }
+                    this.knownSessionBytes.delete(id)
+                    resolve(result)
+                }
                 const finishRead = (): void => {
                     ready++
-                    if (ready !== 2) { return }
+                    if (ready !== 3) { return }
                     if (existing?.thread && !this.canDelete(existing.thread)) {
                         failure = new Error('This session has an active task or unresolved approval/review and cannot be deleted.')
                         transaction.abort()
                         return
                     }
+                    const deletedBytes = existing
+                        ? this.knownSessionBytes.get(id) ?? this.payloadBytes(existing)
+                        : 0
+                    const nextCount = Math.max(0, sessionCount - (existing ? 1 : 0))
+                    const cachedTotalBytes = [...this.knownSessionBytes.values()].reduce((total, size) => total + size, 0)
+                    const totalBytes = existing && this.knownSessionBytes.has(id) ? cachedTotalBytes : previousUsage.bytes
+                    const nextBytes = Math.max(0, totalBytes - deletedBytes)
+                    result = this.makeUsage(nextCount, nextBytes)
                     sessions.delete(id)
                     if (lastViewed?.value === id) { meta.delete('lastViewedSessionId') }
-                }
-                transaction.oncomplete = () => {
-                    void this.readAll(db).then(records => resolve(this.calculateUsage(records)), reject)
                 }
                 transaction.onabort = () => reject(failure ?? new Error('Agent session storage transaction failed. Existing data was preserved.'))
                 transaction.onerror = () => undefined
                 const sessionRequest = sessions.get(id)
                 const lastViewedRequest = meta.get('lastViewedSessionId')
+                const countRequest = sessions.count()
                 sessionRequest.onsuccess = () => {
                     existing = sessionRequest.result ?? null
                     finishRead()
@@ -128,8 +156,13 @@ export class AgentSessionStoreService {
                     lastViewed = lastViewedRequest.result
                     finishRead()
                 }
+                countRequest.onsuccess = () => {
+                    sessionCount = countRequest.result
+                    finishRead()
+                }
                 sessionRequest.onerror = () => { failure = new Error('Agent session storage read/write failed. Existing data was preserved.') }
                 lastViewedRequest.onerror = () => { failure = new Error('Agent session storage read/write failed. Existing data was preserved.') }
+                countRequest.onerror = () => { failure = new Error('Agent session storage read/write failed. Existing data was preserved.') }
             })
         })
     }
@@ -315,7 +348,12 @@ export class AgentSessionStoreService {
     }
 
     private calculateUsage (sessions: StoredAgentSession[]): AgentSessionUsage {
-        const bytes = sessions.reduce((total, session) => total + this.payloadBytes(session), 0)
+        this.knownSessionBytes.clear()
+        const bytes = sessions.reduce((total, session) => {
+            const size = this.payloadBytes(session)
+            this.knownSessionBytes.set(session.id, size)
+            return total + size
+        }, 0)
         return this.makeUsage(sessions.length, bytes)
     }
 

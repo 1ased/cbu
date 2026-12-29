@@ -22,6 +22,7 @@ Updated: 2026-12-29
 - User acceptance confirmed session switching and single-task limits, restart recovery without command replay, stop behavior, and deletion protection. The baseline portable build has been tested; the three interaction defects found in that pass are fixed in commits `b107991f` and `04d8716f`. Actions run `52459330976` passed SSH checks, all 115 unit tests, and typings, then failed lint on eight TypeScript rules; the redundant guards and nullable checks were corrected. Actions run `52461300274` then passed SSH checks, all 115 unit tests, typings, lint, Windows x64 packaging, portable plugin-entry verification, and artifact upload. Its `Windows portable build (x64)` artifact is available through 2027-01-05 06:20 UTC. Desktop retest of the fixes is next. No local test or build was run for this follow-up.
 
 - Follow-up: the user reports that deleting a session can freeze the full Tabby window for 3–4 minutes. Source review found quadratic approval/review checks called from the session-list template; these now use one cached linear summary per stored record, and the IndexedDB deletion guard no longer nests event scans. Commit `12d008b9` passed Actions run `52469341537`, including SSH check, unit tests, typings, lint, Windows x64 packaging, and portable plugin-entry verification. The artifact is uploaded; desktop retest must confirm the full-window pause is gone. The runtime was not profiled, so this remains a source-based diagnosis.
+- 2026-12-29 follow-up source correction: deletion no longer recomputes serialized byte size for every stored session; it uses the per-session byte cache and an IndexedDB count. The deletion path no longer launches automatic storage retries; pending writes remain available through the explicit Retry storage action. This candidate has not been built or desktop-tested, and the freeze is not yet considered resolved. Next: run one Actions portable build and retest deleting a session, including a selected session, while checking that terminal input remains responsive.
 
 ## Stage 2 implementation checkpoint
 
@@ -33,7 +34,7 @@ Current follow-up: session rename persists, deleting the selected session leaves
 
 ## Next development work
 
-1. Verify the rename, delete-composer, same-session latest-question edit, and terminal-action edit guard on the portable artifact from Actions run `52461300274`.
+1. Build and desktop-test the deletion responsiveness correction; verify deleting selected and unselected sessions does not pause the full Tabby window or terminal input.
 2. Close any remaining Stage 2 desktop acceptance findings before moving to Stage 3.
 3. Only after Stage 2 acceptance, consider Skills, inspectable context summaries, and Settings migration with optional language override.
 
