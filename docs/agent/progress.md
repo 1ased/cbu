@@ -19,7 +19,7 @@ Updated: 2026-12-29
 - Stage 2 implementation passed GitHub Actions run `52263919966`: SSH checks, all 115 unit tests, typings, lint, Windows x64 packaging, portable plugin-entry verification, and artifact upload passed. The `Windows portable build (x64)` artifact is available through 2027-01-04 09:30 UTC. Desktop acceptance is still pending, so Stage 2 is not closed.
 - During desktop acceptance, the user confirmed that B cannot start while A is active, and reported that `timeout /t 600 /nobreak` continued after choosing “End task.” This matches the confirmed no-automatic-Ctrl+C rule: “End task” ends the Agent task, not the shell process. The review panel now explicitly tells the user to stop a still-running command manually before resolving either review action; this source wording needs a new portable build before it can be desktop-verified.
 - Desktop acceptance found three remaining session interactions: session titles could not be renamed; deleting a session could leave the Agent composer disabled; and editing a question created a new session. The rename editor now focuses/selects its title field and reports save failures. Deleting a selected session explicitly clears stale task/busy flags before showing the next session or blank composer; the composer remains editable during a storage error while sending stays blocked. Editing now targets only the latest question in the selected session and regenerates its answer there, preserving earlier turns. If that turn dispatched a terminal command, editing is blocked to prevent side effects from being repeated; editing an active model response stops that model turn but never interrupts an in-flight terminal command. The review panel also clarifies that “End task” does not stop a shell command.
-- User acceptance confirmed session switching and single-task limits, restart recovery without command replay, stop behavior, and deletion protection. The baseline portable build has been tested; the three interaction defects found in that pass are fixed in the current source batch and need one consolidated Actions portable build for desktop retest. No local tests or build have been run for this follow-up. The project checkout is `main` tracking `origin/main`; the current source and documentation changes are ready for the Actions build.
+- User acceptance confirmed session switching and single-task limits, restart recovery without command replay, stop behavior, and deletion protection. The baseline portable build has been tested; the three interaction defects found in that pass are fixed in the current source batch. Actions run `52459330976` passed SSH checks, all 115 unit tests, and typings, then failed lint on eight TypeScript rules; Windows packaging did not start. The redundant guards and nullable checks are corrected in the current follow-up. Rerun Actions, then desktop-test the fixes on its portable build. No local test or build has been run for this follow-up.
 
 ## Stage 2 implementation checkpoint
 
@@ -29,8 +29,8 @@ Latest source audit: both “I reviewed it; continue” and “End task” now p
 
 ## Next development work
 
-1. Run one consolidated GitHub Actions Windows portable build for the current follow-up batch.
-2. Verify the rename, delete-composer, same-session latest-question edit, and terminal-action edit guard on that build.
+1. Push the lint corrections and rerun GitHub Actions for the current follow-up batch.
+2. After Actions passes, verify the rename, delete-composer, same-session latest-question edit, and terminal-action edit guard on its portable build.
 3. Close any remaining Stage 2 desktop acceptance findings before moving to Stage 3.
 4. Only after Stage 2 acceptance, consider Skills, inspectable context summaries, and Settings migration with optional language override.
 
@@ -52,6 +52,7 @@ Clarification confirmed 2026-12-28: after a restart, temporarily withhold termin
 - Actions run 52262385769 passed SSH checks, all 115 unit tests, and typings, then failed lint on nullable-session flow and async task revalidation in the coordinator/sidebar. Those guards are now expressed through nullable-aware helpers and the next run will validate the cleanup; packaging remains pending.
 - Actions run 52263405828 passed SSH checks, all 115 unit tests, and typings, then reported three remaining lint findings: explicit initialization for one IndexedDB read result and boolean coercion for nullable IDs/review state. These are corrected in the current source; Windows packaging remains pending.
 - Actions run 52263919966 passed SSH checks, all 115 unit tests, typings, lint, Windows x64 packaging, portable plugin-entry verification, and artifact upload. The Stage 2 desktop acceptance is pending.
+- Actions run 52459330976 on commit `b107991f` passed SSH checks, all 115 unit tests, and typings, then failed lint on eight TypeScript rules in the session edit flow; Windows packaging did not start. The reported redundant conditions and nullable checks have been corrected in the current follow-up and require another Actions run.
 
 ## User-confirmed constraints
 

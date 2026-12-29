@@ -474,8 +474,8 @@ export class AgentSidebarComponent extends BaseComponent {
             return false
         }
         const thread = this.agentState.thread
-        const question = thread?.events.find(event => event.id === item.id)
-        if (!thread || !question || question.type !== 'userMessage'
+        const question = thread.events.find(event => event.id === item.id)
+        if (!question || question.type !== 'userMessage'
             || thread.events.some(event => event.turnId === question.turnId && event.type === 'commandSent')) {
             return false
         }
@@ -496,7 +496,7 @@ export class AgentSidebarComponent extends BaseComponent {
             && thread?.events.some(event => event.turnId === question.turnId && event.type === 'commandSent')) {
             return 'This turn already sent a terminal command and cannot be edited safely.'
         }
-        if (this.agentState.pendingReview || ['executing', 'observing', 'waitingReview'].includes(this.agentState.thread?.status ?? '')) {
+        if (this.agentState.pendingReview ?? ['executing', 'observing', 'waitingReview'].includes(this.agentState.thread?.status ?? '')) {
             return 'Resolve the terminal action before editing this question.'
         }
         return 'Edit the latest question and regenerate its answer in this session.'

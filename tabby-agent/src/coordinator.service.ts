@@ -698,7 +698,7 @@ export class AgentCoordinatorService {
                 || this.findUnresolvedAction(previousThread)) {
                 throw new Error('This question contains terminal work that cannot be replaced safely.')
             }
-            if (this.state.activeTaskSessionId || this.state.taskActive || this.state.busy
+            if (this.state.activeTaskSessionId !== null
                 || !['completed', 'failed', 'cancelled'].includes(previousThread.status)) {
                 throw new Error('Stop the current response before sending an edited question.')
             }
@@ -753,7 +753,7 @@ export class AgentCoordinatorService {
                 error: null,
             })
             this.appendModelHistory({ role: 'user', content: boundedGoal })
-        } else if (continuingThread && previousThread) {
+        } else if (continuingThread) {
             this.modelHistory = this.rebuildModelHistory(previousThread)
             const turn: AgentTaskThread['turns'][number] = {
                 id: `${previousThread.id}:turn:${previousThread.turns.length + 1}`,
@@ -1175,7 +1175,7 @@ export class AgentCoordinatorService {
         if (thread.events.some(event => event.turnId === latestQuestion.turnId && event.type === 'commandSent')) {
             throw new Error('This question already dispatched a terminal command and cannot be edited, to avoid repeating it.')
         }
-        if (this.findUnresolvedAction(thread) || this.state.pendingReview) {
+        if (this.findUnresolvedAction(thread) ?? this.state.pendingReview) {
             throw new Error('Resolve the pending terminal review before editing this question.')
         }
         if (this.state.activeTaskSessionId) {
