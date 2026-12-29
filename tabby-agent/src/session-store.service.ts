@@ -279,12 +279,15 @@ export class AgentSessionStoreService {
         }
         const dispatched = new Set<string>()
         const resolved = new Set<string>()
+        const requestedApprovals = new Set<string>()
+        const resolvedApprovals = new Set<string>()
         for (const event of thread.events) {
             if (event.type === 'commandSent') { dispatched.add(event.actionId) }
             if (event.type === 'reviewResolved') { resolved.add(event.actionId) }
+            if (event.type === 'approvalRequested') { requestedApprovals.add(event.actionId) }
+            if (event.type === 'approvalResolved') { resolvedApprovals.add(event.actionId) }
         }
-        const outstandingApproval = thread.events.some(event => event.type === 'approvalRequested'
-            && !thread.events.some(candidate => candidate.type === 'approvalResolved' && candidate.actionId === event.actionId))
+        const outstandingApproval = [...requestedApprovals].some(id => !resolvedApprovals.has(id))
         const outstandingAction = [...dispatched].some(id => !resolved.has(id))
         return !outstandingApproval && !outstandingAction
     }

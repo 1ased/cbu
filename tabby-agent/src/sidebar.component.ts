@@ -345,6 +345,7 @@ export class AgentSidebarComponent extends BaseComponent {
     private clockSubscription = new Subscription()
     private cachedThread: AgentCoordinatorState['thread'] = null
     private cachedTimelineItems: AgentTimelineItem[] = []
+    private readonly sessionActionSummary = new WeakMap<StoredAgentSession, { unresolvedApproval: boolean, unresolvedAction: boolean }>()
     renameSessionId: string|null = null
     renameTitle = ''
     renameError: string|null = null
@@ -1029,11 +1030,8 @@ export class AgentSidebarComponent extends BaseComponent {
         if (!session.thread) { return true }
         if (session.id === this.agentState.activeTaskSessionId) { return false }
         if (['planning', 'streaming', 'waitingApproval', 'executing', 'observing', 'waitingReview', 'pausedRestart', 'pausedDisconnected'].includes(session.thread.status)) { return false }
-        const requested = new Set(session.thread.events
-            .filter(event => event.type === 'approvalRequested')
-            .map(event => event.type === 'approvalRequested' ? event.actionId : ''))
-        const outstandingApproval = [...requested].some(id => !session.thread!.events.some(event => event.type === 'approvalResolved' && event.actionId === id))
-        return !outstandingApproval && !this.hasUnresolvedAction(session)
+        const actionSummary = this.getSessionActionSummary(session)
+        return !actionSummary.unresolvedApproval && !actionSummary.unresolvedAction
     }
 
     sessionDeleteReason (session: StoredAgentSession): string {
@@ -1120,8 +1118,30 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     private hasUnresolvedAction (session: StoredAgentSession): boolean {
-        return !!session.thread?.events.some(event => event.type === 'commandSent'
-            && !session.thread!.events.some(candidate => candidate.type === 'reviewResolved' && candidate.actionId === event.actionId))
+        return this.getSessionActionSummary(session).unresolvedAction
+    }
+
+    private getSessionActionSummary (session: StoredAgentSession): { unresolvedApproval: boolean, unresolvedAction: boolean } {
+        const cached = this.sessionActionSummary.get(session)
+        if (cached) { return cached }
+
+        const approvals = new Set<string>()
+        const resolvedApprovals = new Set<string>()
+        const dispatchedActions = new Set<string>()
+        const reviewedActions = new Set<string>()
+        for (const event of session.thread?.events ?? []) {
+            if (event.type === 'approvalRequested') { approvals.add(event.actionId) }
+            if (event.type === 'approvalResolved') { resolvedApprovals.add(event.actionId) }
+            if (event.type === 'commandSent') { dispatchedActions.add(event.actionId) }
+            if (event.type === 'reviewResolved') { reviewedActions.add(event.actionId) }
+        }
+
+        const summary = {
+            unresolvedApproval: [...approvals].some(id => !resolvedApprovals.has(id)),
+            unresolvedAction: [...dispatchedActions].some(id => !reviewedActions.has(id)),
+        }
+        this.sessionActionSummary.set(session, summary)
+        return summary
     }
 
     private currentModelSettings () {
