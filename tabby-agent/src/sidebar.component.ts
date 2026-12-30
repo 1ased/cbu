@@ -1,20 +1,25 @@
 import { Component, ElementRef, ViewChild } from '@angular/core'
 import { interval, Subscription } from 'rxjs'
-import { AppService, BaseComponent, BaseTabComponent, ConfigService, PlatformService, SplitTabComponent, VaultService } from 'tabby-core'
+import { AppService, BaseComponent, BaseTabComponent, PlatformService, SplitTabComponent } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { AgentCoordinatorService, AgentCoordinatorState } from './coordinator.service'
 import { isAgentEndpointAllowed } from './endpointPolicy'
 import { AgentTimelineItem, createAgentTimelineItems } from './task-session.timeline'
 import { AgentTargetService } from './target.service'
 import { StoredAgentSession } from './session-store.service'
-
-const AGENT_API_KEY_SECRET_TYPE = 'tabby-agent-api-key'
-const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
+import {
+    AgentComposerPreferences,
+    AgentConnectionProfile,
+    AgentContextReference,
+    AgentModelChoice,
+    AgentReasoningEffort,
+    AgentSettingsService,
+} from './agent-settings.service'
 
 @Component({
     selector: 'tabby-agent-sidebar',
     template: `
-        <div class="agent-panel" (keydown)="isolateAgentPaste($event)">
+        <div class="agent-panel" (keydown)="isolateAgentPaste($event)" (click)="closeContextMenu()">
             <section class="agent-session-history">
                 <div class="agent-session-toolbar">
                     <button class="agent-history-toggle" type="button" (click)="toggleSessionHistory()" [attr.aria-expanded]="historyExpanded" aria-controls="agent-session-history-list">
@@ -69,29 +74,6 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     </div>
                 </div>
             </section>
-            <details class="agent-settings">
-                <summary>Model connection</summary>
-                <div class="agent-settings-fields">
-                    <label for="agent-endpoint">OpenAI-compatible endpoint</label>
-                    <input id="agent-endpoint" class="form-control form-control-sm" [(ngModel)]="endpoint" [disabled]="agentState.busy || agentState.taskActive" placeholder="https://api.openai.com/v1">
-                    <label class="agent-insecure-setting">
-                        <input type="checkbox" [(ngModel)]="allowInsecureHttp" [disabled]="agentState.busy || agentState.taskActive">
-                        <span>Allow remote HTTP (insecure)</span>
-                    </label>
-                    <div class="agent-insecure-warning" *ngIf="allowInsecureHttp">The API key and requests may be sent without encryption. Enable only on a trusted network.</div>
-                    <label for="agent-model">Model name</label>
-                    <input id="agent-model" class="form-control form-control-sm" [(ngModel)]="model" [disabled]="agentState.busy || agentState.taskActive" placeholder="Enter the model name supported by your endpoint">
-                    <label for="agent-api-key">API key</label>
-                    <input id="agent-api-key" class="form-control form-control-sm" type="password" autocomplete="off" [(ngModel)]="apiKey" [disabled]="agentState.busy || agentState.taskActive" placeholder="Kept in memory unless saved to Vault">
-                    <div class="agent-settings-buttons">
-                        <button class="btn btn-sm btn-secondary" (click)="saveConnectionSettings()" [disabled]="agentState.busy || agentState.taskActive">Save connection</button>
-                        <button class="btn btn-sm btn-secondary" (click)="loadApiKeyFromVault()" [disabled]="agentState.busy || agentState.taskActive || !vault.isEnabled()">Load Vault key</button>
-                        <button class="btn btn-sm btn-secondary" (click)="saveApiKeyToVault()" [disabled]="agentState.busy || agentState.taskActive || !vault.isEnabled() || !apiKey">Save key to Vault</button>
-                    </div>
-                    <div class="agent-muted">{{ connectionMessage || (vault.isEnabled() ? 'API key is not shown in chat or terminal context.' : 'Vault is disabled. The API key stays in memory for this app session.') }}</div>
-                </div>
-            </details>
-
             <div class="agent-chat">
                 <ng-container *ngIf="agentState.thread as thread; else emptyState">
                     <div class="agent-thread-summary">
@@ -106,10 +88,10 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     <div class="agent-timeline agent-conversation">
                         <ng-container *ngFor="let item of conversationItems; trackBy: trackTimelineItem">
                             <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'" [class.agent-message-streaming]="item.streaming" [attr.aria-label]="item.kind === 'user' ? 'User message' : 'Agent response'">
-                                <div class="agent-timeline-heading">
+                                <div class="agent-timeline-heading" *ngIf="!item.thinking">
                                     <div class="agent-message-actions">
                                         <time *ngIf="!item.streaming">{{ item.timestamp | date: 'shortTime' }}</time>
-                                        <span class="agent-streaming-label" *ngIf="item.streaming">Responding</span>
+                                        <span class="agent-streaming-label" *ngIf="item.streaming && !item.thinking">Responding</span>
                                         <ng-container *ngIf="item.kind === 'user'">
                                             <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
                                                 <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
@@ -123,9 +105,14 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                         </button>
                                     </div>
                                 </div>
-                                <div class="agent-message-text" *ngIf="item.kind === 'user' && item.text">{{ item.text }}</div>
-                                <div class="agent-markdown" *ngIf="item.kind === 'assistant'" [innerHTML]="item.text | agentMarkdown" (click)="onMarkdownClick($event)"></div>
-                                <details class="agent-work-details" *ngIf="item.kind === 'assistant'" [open]="item.streaming || isActiveTurn(item.turnId)">
+                                <div class="agent-thinking-indicator" *ngIf="item.thinking" role="status" aria-live="polite">
+                                    <span>Thinking</span>
+                                    <span class="agent-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                                    <span class="agent-thinking-elapsed" aria-hidden="true">{{ workedDurationFor(item) }}</span>
+                                </div>
+                                <div class="agent-message-text" *ngIf="item.kind === 'user' && item.text" (contextmenu)="openTranscriptContextMenu($event)">{{ item.text }}</div>
+                                <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown" (click)="onMarkdownClick($event)" (contextmenu)="openTranscriptContextMenu($event)"></div>
+                                <details class="agent-work-details" *ngIf="item.kind === 'assistant' && !item.thinking" [open]="item.streaming || isActiveTurn(item.turnId)">
                                     <summary>
                                         <span>Worked for {{ workedDurationFor(item) }}</span>
                                         <span class="agent-work-summary">{{ workSummaryFor(item) }}</span>
@@ -212,6 +199,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                 <div class="agent-muted">The exact command will be sent to this terminal's existing PTY.</div>
             </section>
 
+            <div class="agent-error" *ngIf="connectionMessage" role="status">{{ connectionMessage }}</div>
+
             <section class="agent-review-card" *ngIf="agentState.pendingReview as review">
                 <div class="agent-section-title">Terminal result needs review</div>
                 <div class="agent-muted">Completion is unknown. The Agent will not interrupt a dispatched command. If it is still running, stop it manually in the terminal (usually Ctrl+C) before choosing either review action. “End task” ends only the Agent task; it does not stop the terminal command.</div>
@@ -225,7 +214,47 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </section>
 
             <form class="agent-composer" (ngSubmit)="startTask()">
-                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" (ngModelChange)="onDraftChanged($event)" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Ask a question or describe a task"></textarea>
+                <div class="agent-context-references" *ngIf="contextReferences.length">
+                    <span class="agent-context-reference" *ngFor="let reference of contextReferences">
+                        <span class="fas fa-quote-left" aria-hidden="true"></span><span class="agent-context-label">{{ reference.source }}</span>
+                        <button type="button" [attr.aria-label]="'Remove context from ' + reference.source" (click)="removeContextReference(reference.id)">×</button>
+                    </span>
+                </div>
+                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" (ngModelChange)="onDraftChanged($event)" (keydown)="onComposerKeydown($event)" (contextmenu)="openComposerContextMenu($event)" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Ask a question or describe a task"></textarea>
+                <div class="agent-composer-toolbar">
+                    <details class="agent-composer-popover">
+                        <summary title="Add context or files"><span class="fas fa-plus" aria-hidden="true"></span></summary>
+                        <div class="agent-popover-menu">
+                            <button type="button" disabled title="Available in the attachments milestone">Add files <small>Coming later</small></button>
+                            <button type="button" disabled title="Available in the web-search milestone">Web search <small>Coming later</small></button>
+                        </div>
+                    </details>
+                    <details class="agent-composer-popover agent-model-popover">
+                        <summary [title]="'Model: ' + (model || 'not selected')"><span class="fas fa-microchip" aria-hidden="true"></span><span class="agent-popover-summary-text">{{ model || 'Model' }}</span></summary>
+                        <div class="agent-popover-menu agent-model-menu">
+                            <label>Connection
+                                <select class="form-select form-select-sm" aria-label="Model connection" [(ngModel)]="selectedConnectionId" name="agentConnection" (ngModelChange)="changeConnection($event)" [disabled]="!canEditPrompt">
+                                    <option *ngFor="let profile of connectionProfiles" [ngValue]="profile.id">{{ profile.name }}</option>
+                                </select>
+                            </label>
+                            <label>Model
+                                <input class="form-control form-control-sm" aria-label="Model" [(ngModel)]="model" [ngModelOptions]="{standalone: true}" [attr.list]="'agent-model-options-' + selectedConnectionId" (ngModelChange)="onModelChanged($event)" (keydown.enter)="$event.preventDefault(); $event.stopPropagation()" [disabled]="!canEditPrompt" placeholder="Enter or select a model">
+                                <datalist [id]="'agent-model-options-' + selectedConnectionId"><option *ngFor="let choice of modelChoices" [value]="choice.id"></option></datalist>
+                            </label>
+                        </div>
+                    </details>
+                    <details *ngIf="reasoningSupported" class="agent-composer-popover">
+                        <summary [title]="'Reasoning effort: ' + reasoningLabel"><span class="fas fa-brain" aria-hidden="true"></span><span>{{ reasoningLabel }}</span></summary>
+                        <div class="agent-popover-menu agent-reasoning-menu">
+                            <label>Reasoning effort
+                                <select class="form-select form-select-sm" aria-label="Reasoning effort" [(ngModel)]="reasoningEffort" name="agentReasoning" (ngModelChange)="onComposerPreferencesChanged()" [disabled]="!canEditPrompt">
+                                    <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="very_high">Very High</option>
+                                </select>
+                            </label>
+                        </div>
+                    </details>
+                    <span class="agent-composer-key-hint">Enter to send · Ctrl+Enter for newline</span>
+                </div>
                 <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
                 <div class="agent-composer-footer">
                     <span class="agent-muted" *ngIf="editingQuestion">Editing the latest question; sending replaces its reply in this session.</span>
@@ -238,12 +267,23 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     <button class="btn btn-primary btn-sm" type="submit" [disabled]="!canStartTask">{{ editingQuestion ? 'Regenerate answer' : 'Start task' }}</button>
                 </div>
             </form>
+            <div class="agent-context-menu" *ngIf="contextMenu.visible" [style.left.px]="contextMenu.x" [style.top.px]="contextMenu.y" (click)="$event.stopPropagation()">
+                <ng-container *ngIf="contextMenu.source === 'transcript'; else composerMenu">
+                    <button type="button" (click)="copyContextSelection()">Copy</button>
+                    <button type="button" (click)="addSelectionAsContext()">Add as context</button>
+                </ng-container>
+                <ng-template #composerMenu>
+                    <button type="button" (click)="cutComposerSelection()" [disabled]="!contextMenu.selection">Cut</button>
+                    <button type="button" (click)="copyContextSelection()" [disabled]="!contextMenu.selection">Copy</button>
+                    <button type="button" (click)="pasteIntoComposer()">Paste</button>
+                </ng-template>
+            </div>
         </div>
     `,
     styles: [`
         :host { display: block; width: 100%; height: 100%; color: var(--theme-fg); }
         .agent-panel { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; }
-        .agent-target-card, .agent-settings { flex: 0 0 auto; padding: 12px; border-bottom: 1px solid var(--theme-secondary); }
+        .agent-target-card { flex: 0 0 auto; padding: 12px; border-bottom: 1px solid var(--theme-secondary); }
         .agent-section-title { margin-bottom: 8px; font-weight: 600; }
         .agent-candidate, .agent-bound-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
         .agent-candidate-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -251,12 +291,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-bind-button { margin-top: 8px; }
         .agent-binding-feedback { margin-top: 6px; color: var(--theme-fg-more-1); font-size: 12px; }
         .agent-bound-target { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--theme-secondary); }
-        .agent-bound-target .form-label, .agent-settings-fields label { margin: 8px 0 4px; font-size: 12px; }
-        .agent-settings summary { cursor: pointer; font-weight: 600; }
-        .agent-settings-fields { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
-        .agent-insecure-setting { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 12px; }
-        .agent-insecure-setting input { margin: 0; }
-        .agent-insecure-warning { color: var(--bs-warning); font-size: 12px; }
+        .agent-bound-target .form-label { margin: 8px 0 4px; font-size: 12px; }
         .agent-settings-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
         .agent-chat { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px; }
         .agent-session-toolbar, .agent-session-bulk { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
@@ -290,6 +325,14 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-reported-files code { color: var(--theme-fg); overflow-wrap: anywhere; }
         .agent-message-actions { display: flex; align-items: center; gap: 8px; }
         .agent-streaming-label { color: var(--theme-fg-more-2); font-size: 10px; }
+        .agent-thinking-indicator { display: flex; align-items: center; gap: 5px; min-height: 22px; color: var(--theme-fg-more-2); font-size: 12px; }
+        .agent-thinking-dots { display: inline-flex; align-items: center; gap: 3px; }
+        .agent-thinking-dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; animation: agent-thinking-pulse 1.2s ease-in-out infinite; }
+        .agent-thinking-dots i:nth-child(2) { animation-delay: 0.15s; }
+        .agent-thinking-dots i:nth-child(3) { animation-delay: 0.3s; }
+        .agent-thinking-elapsed { margin-left: 3px; font-size: 10px; opacity: 0.8; }
+        @keyframes agent-thinking-pulse { 0%, 60%, 100% { opacity: 0.3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+        @media (prefers-reduced-motion: reduce) { .agent-thinking-dots i { animation: none; opacity: 0.65; } }
         .agent-copy-button { display: inline-flex; min-width: 24px; min-height: 24px; align-items: center; justify-content: center; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--theme-fg-more-2); cursor: pointer; }
         .agent-copy-button:hover, .agent-copy-button:focus-visible { background: var(--theme-bg); color: var(--theme-fg); }
         .agent-copy-feedback { padding: 2px 0 8px; color: var(--theme-fg-more-2); font-size: 11px; }
@@ -335,6 +378,29 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-error { color: var(--bs-danger); }
         .agent-composer { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--theme-secondary); }
         .agent-composer textarea { resize: vertical; max-height: 160px; }
+        .agent-composer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 7px; min-width: 0; }
+        .agent-composer-popover { position: relative; flex: 0 0 auto; }
+        .agent-composer-popover > summary { display: flex; width: auto; max-width: 155px; min-height: 30px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--theme-secondary); border-radius: 4px; cursor: pointer; list-style: none; font-size: 11px; }
+        .agent-composer-popover:first-child > summary { width: 30px; justify-content: center; padding: 0; }
+        .agent-popover-summary-text { max-width: 95px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-composer-popover > summary::-webkit-details-marker { display: none; }
+        .agent-popover-menu { position: absolute; z-index: 30; bottom: 34px; left: 0; min-width: 180px; padding: 5px; border: 1px solid var(--theme-secondary); border-radius: 5px; background: var(--theme-bg); box-shadow: 0 5px 16px rgba(0, 0, 0, .28); }
+        .agent-popover-menu button { display: flex; width: 100%; justify-content: space-between; padding: 7px; border: 0; background: transparent; color: var(--theme-fg); text-align: left; }
+        .agent-popover-menu button:disabled { opacity: .55; }
+        .agent-popover-menu small { color: var(--theme-fg-more-2); }
+        .agent-model-menu { width: 260px; max-width: calc(100vw - 30px); }
+        .agent-reasoning-menu { width: 190px; max-width: calc(100vw - 30px); }
+        .agent-popover-menu label { display: block; padding: 5px; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-popover-menu .form-control, .agent-popover-menu .form-select { margin-top: 4px; }
+        .agent-composer-key-hint { flex: 1 0 100%; min-width: 0; color: var(--theme-fg-more-2); font-size: 10px; }
+        .agent-context-references { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+        .agent-context-reference { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--theme-secondary); border-radius: 999px; background: var(--theme-bg-more-2); font-size: 10px; }
+        .agent-context-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-context-reference button { padding: 0 2px; border: 0; background: transparent; color: var(--theme-fg-more-2); }
+        .agent-context-menu { position: fixed; z-index: 1000; display: flex; min-width: 160px; flex-direction: column; padding: 4px; border: 1px solid var(--theme-secondary); border-radius: 5px; background: var(--theme-bg); box-shadow: 0 5px 18px rgba(0, 0, 0, .35); }
+        .agent-context-menu button { padding: 6px 9px; border: 0; border-radius: 3px; background: transparent; color: var(--theme-fg); text-align: left; }
+        .agent-context-menu button:not(:disabled):hover { background: var(--theme-bg-more-2); }
+        .agent-context-menu button:disabled { opacity: .5; }
         .agent-composer-hint { margin-top: 6px; }
         .agent-composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
         .agent-composer-footer .agent-muted { margin-right: auto; }
@@ -389,10 +455,16 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
 export class AgentSidebarComponent extends BaseComponent {
     currentTerminal: BaseTerminalTabComponent<any>|null = null
     agentState: AgentCoordinatorState
-    endpoint: string
-    model: string
+    connectionProfiles: AgentConnectionProfile[] = []
+    selectedConnectionId: string|null = null
+    model = ''
     apiKey = ''
-    allowInsecureHttp = false
+    reasoningEffort: AgentReasoningEffort = 'medium'
+    modelChoices: AgentModelChoice[] = []
+    contextReferences: AgentContextReference[] = []
+    contextMenu: { visible: boolean, x: number, y: number, source: 'transcript'|'composer', selection: string, label: string } = {
+        visible: false, x: 0, y: 0, source: 'transcript', selection: '', label: '',
+    }
     prompt = ''
     hostLabel = ''
     bindingMessage = ''
@@ -435,15 +507,20 @@ export class AgentSidebarComponent extends BaseComponent {
         private app: AppService,
         public target: AgentTargetService,
         private coordinator: AgentCoordinatorService,
-        private config: ConfigService,
         private platform: PlatformService,
-        public vault: VaultService,
+        private settings: AgentSettingsService,
     ) {
         super()
         this.agentState = this.coordinator.state
-        this.endpoint = this.config.store.agent.model.endpoint
-        this.model = this.config.store.agent.model.model
-        this.allowInsecureHttp = this.config.store.agent.model.allowInsecureHttp ?? false
+        this.subscribeUntilDestroyed(this.settings.changes$, profiles => {
+            this.connectionProfiles = profiles.map(profile => ({ ...profile, models: [...(profile.models ?? [])] }))
+            this.modelChoices = this.settings.profile(this.selectedConnectionId)?.models ?? []
+            this.apiKey = ''
+            const selectedConnectionStillExists = profiles.some(profile => profile.id === this.selectedConnectionId)
+            if (!selectedConnectionStillExists && profiles.length && !this.agentState.busy) {
+                void this.loadComposerState(this.agentState.selectedSessionId)
+            }
+        })
         this.subscribeUntilDestroyed(this.app.activeTabChange$, () => this.watchFocusedPane())
         this.subscribeUntilDestroyed(this.app.tabsChanged$, () => this.watchFocusedPane())
         this.subscribeUntilDestroyed(this.target.binding$, binding => {
@@ -466,6 +543,8 @@ export class AgentSidebarComponent extends BaseComponent {
                 this.editingQuestion = false
                 this.editingTurnId = null
                 this.prompt = state.sessions.find(session => session.id === state.selectedSessionId)?.draft ?? ''
+                this.closeContextMenu()
+                void this.loadComposerState(state.selectedSessionId)
                 this.draftSaveState = this.prompt ? 'Draft saved' : ''
                 if (!this.activeTaskElsewhere) {
                     this.hostLabel = state.sessions.find(session => session.id === state.selectedSessionId)?.thread?.targetLabel ?? ''
@@ -476,7 +555,11 @@ export class AgentSidebarComponent extends BaseComponent {
             this.clockNow = Date.now()
         }))
         this.watchFocusedPane()
-        void this.coordinator.initialize().then(async () => {
+        void this.settings.initialize().then(async () => {
+            this.connectionProfiles = this.settings.profiles.map(profile => ({ ...profile, models: [...(profile.models ?? [])] }))
+            await this.loadComposerState(this.agentState.selectedSessionId)
+            return this.coordinator.initialize()
+        }).then(async () => {
             const selectedSessionIsSaved = this.agentState.sessions.some(session => session.id === this.agentState.selectedSessionId)
             if (this.agentState.storageReady && selectedSessionIsSaved) {
                 await this.coordinator.createNewSession()
@@ -490,7 +573,7 @@ export class AgentSidebarComponent extends BaseComponent {
         if (this.draftTimer !== null) {
             window.clearTimeout(this.draftTimer)
             this.draftTimer = null
-            void this.coordinator.saveDraft(this.prompt, this.agentState.selectedSessionId).catch(() => undefined)
+            void this.coordinator.saveDraft(this.prompt, this.agentState.selectedSessionId, this.contextReferences, this.composerPreferences).catch(() => undefined)
         }
         this.focusSubscriptions.unsubscribe()
         this.clockSubscription.unsubscribe()
@@ -499,6 +582,76 @@ export class AgentSidebarComponent extends BaseComponent {
 
     get boundTerminal (): BaseTerminalTabComponent<any>|null {
         return this.target.binding?.terminal ?? null
+    }
+
+    get selectedConnection (): AgentConnectionProfile|null {
+        return this.settings.profile(this.selectedConnectionId)
+    }
+
+    get reasoningSupported (): boolean {
+        return !!this.modelChoices.find(choice => choice.id === this.model)?.supportsReasoningEffort
+    }
+
+    get reasoningLabel (): string {
+        switch (this.reasoningEffort) {
+            case 'low': return 'Low'
+            case 'high': return 'High'
+            case 'very_high': return 'Very High'
+            default: return 'Medium'
+        }
+    }
+
+    get taskWithContext (): string {
+        const context = this.contextReferences.map(reference => `[Context from ${reference.source}]\n${reference.text}`).join('\n\n')
+        return [this.prompt.trim(), context].filter(Boolean).join('\n\n')
+    }
+
+    private get composerPreferences (): AgentComposerPreferences {
+        return {
+            connectionProfileId: this.selectedConnectionId,
+            model: this.model.trim(),
+            reasoningEffort: this.reasoningEffort,
+        }
+    }
+
+    private loadComposerState (sessionId: string|null): void {
+        const session = this.agentState.sessions.find(item => item.id === sessionId)
+        const behavior = this.settings.behavior
+        const selectedConnectionId = session?.connectionProfileId ?? behavior.defaultConnectionId ?? this.connectionProfiles[0]?.id ?? null
+        const profile = this.settings.profile(selectedConnectionId)
+        this.selectedConnectionId = profile?.id ?? this.connectionProfiles[0]?.id ?? null
+        this.modelChoices = profile?.models ?? []
+        this.model = session?.modelSelection || profile?.model || ''
+        this.reasoningEffort = session?.reasoningEffort ?? behavior.defaultReasoningEffort
+        this.contextReferences = (session?.contextReferences ?? []).map(reference => ({ ...reference }))
+        this.apiKey = ''
+    }
+
+    changeConnection (profileId: string): void {
+        const profile = this.settings.profile(profileId)
+        this.selectedConnectionId = profile?.id ?? null
+        this.apiKey = ''
+        this.model = profile?.model ?? ''
+        this.modelChoices = profile?.models ?? []
+        this.reasoningEffort = this.settings.behavior.defaultReasoningEffort
+        this.apiKey = ''
+        this.onComposerPreferencesChanged()
+    }
+
+    onModelChanged (_model: string): void {
+        if (!this.reasoningSupported) {
+            this.reasoningEffort = this.settings.behavior.defaultReasoningEffort
+        }
+        this.onComposerPreferencesChanged()
+    }
+
+    onComposerPreferencesChanged (): void {
+        const sessionId = this.agentState.selectedSessionId
+        const isSavedSession = this.agentState.sessions.some(session => session.id === sessionId)
+        if (!isSavedSession && !this.prompt.trim() && !this.contextReferences.length) { return }
+        void this.coordinator.saveDraft(this.prompt, sessionId, this.contextReferences, this.composerPreferences).catch(() => {
+            this.draftSaveState = 'Draft not saved'
+        })
     }
 
     get bindingValid (): boolean {
@@ -526,13 +679,16 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get canStartTask (): boolean {
+        const profile = this.selectedConnection
         return this.agentState.storageReady
             && !this.agentState.storageError
             && (!this.agentState.activeTaskSessionId || this.agentState.activeTaskSessionId === this.agentState.selectedSessionId)
-            && isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)
+            && !!profile
+            && isAgentEndpointAllowed(profile.endpoint, profile.allowInsecureHttp)
+            && this.settings.vaultEnabled
             && !!this.model.trim()
-            && !!this.apiKey.trim()
             && !!this.prompt.trim()
+            && this.taskWithContext.length <= 4000
             && !this.startingTask
             && !this.sessionNavigationBusy
             && !this.agentState.busy
@@ -624,17 +780,34 @@ export class AgentSidebarComponent extends BaseComponent {
             && !!item.text?.trim())
         const thread = this.agentState.thread
         const streamingText = this.agentState.streamingText
-        if (thread && streamingText.trim()) {
+        const ownsActiveModelRequest = !!thread
+            && this.agentState.busy
+            && this.agentState.taskActive
+            && this.agentState.activeTaskSessionId === this.agentState.selectedSessionId
+            && ['planning', 'streaming', 'failed'].includes(thread.status)
+        if (thread && ownsActiveModelRequest) {
             const currentTurn = thread.turns[thread.turns.length - 1]
-            items.push({
-                id: `${thread.id}:streaming:${currentTurn.id}`,
-                turnId: currentTurn.id,
-                timestamp: currentTurn.createdAt,
-                kind: 'assistant',
-                title: 'Agent',
-                text: streamingText,
-                streaming: true,
-            })
+            if (streamingText.trim()) {
+                items.push({
+                    id: `${thread.id}:streaming:${currentTurn.id}`,
+                    turnId: currentTurn.id,
+                    timestamp: currentTurn.createdAt,
+                    kind: 'assistant',
+                    title: 'Agent',
+                    text: streamingText,
+                    streaming: true,
+                })
+            } else if (this.agentState.modelRequestStartedAt !== null && this.agentState.modelRequestStartedAt !== undefined) {
+                items.push({
+                    id: `${thread.id}:thinking:${currentTurn.id}`,
+                    turnId: currentTurn.id,
+                    timestamp: this.agentState.modelRequestStartedAt,
+                    kind: 'assistant',
+                    title: 'Agent',
+                    streaming: true,
+                    thinking: true,
+                })
+            }
         }
         return items
     }
@@ -672,7 +845,9 @@ export class AgentSidebarComponent extends BaseComponent {
 
     workedDurationFor (item: AgentTimelineItem): string {
         const turnId = item.turnId
-        const startedAt = turnId ? this.cachedTurnStartedAt.get(turnId) : undefined
+        const startedAt = item.thinking
+            ? item.timestamp
+            : turnId ? this.cachedTurnStartedAt.get(turnId) : undefined
         if (startedAt === undefined) { return '0 sec' }
         const latestEventAt = turnId ? this.cachedTurnLatestEventAt.get(turnId) ?? item.timestamp : item.timestamp
         const end = this.isActiveTurn(turnId) ? this.clockNow : Math.max(item.timestamp, latestEventAt)
@@ -765,6 +940,120 @@ export class AgentSidebarComponent extends BaseComponent {
         }
     }
 
+    onComposerKeydown (event: KeyboardEvent): void {
+        if (event.key !== 'Enter' || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) { return }
+        event.preventDefault()
+        event.stopPropagation()
+        void this.startTask()
+    }
+
+    openTranscriptContextMenu (event: MouseEvent): void {
+        const selection = window.getSelection()?.toString().trim() ?? ''
+        if (!selection) { return }
+        event.preventDefault()
+        event.stopPropagation()
+        this.contextMenu = {
+            visible: true,
+            x: Math.min(event.clientX, window.innerWidth - 190),
+            y: Math.min(event.clientY, window.innerHeight - 100),
+            source: 'transcript',
+            selection: selection.slice(0, 4000),
+            label: (event.target as Element)?.closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) || 'Conversation selection',
+        }
+    }
+
+    openComposerContextMenu (event: MouseEvent): void {
+        const input = event.currentTarget as HTMLTextAreaElement
+        const selection = input.value.slice(input.selectionStart, input.selectionEnd)
+        event.preventDefault()
+        event.stopPropagation()
+        this.contextMenu = {
+            visible: true,
+            x: Math.min(event.clientX, window.innerWidth - 190),
+            y: Math.min(event.clientY, window.innerHeight - 120),
+            source: 'composer',
+            selection,
+            label: 'Composer selection',
+        }
+    }
+
+    closeContextMenu (): void {
+        if (this.contextMenu.visible) { this.contextMenu.visible = false }
+    }
+
+    async copyContextSelection (): Promise<void> {
+        const selection = this.contextMenu.selection
+        this.closeContextMenu()
+        if (selection) { await this.copyMessage('context-selection', selection) }
+    }
+
+    addSelectionAsContext (): void {
+        const text = this.contextMenu.selection.trim()
+        this.closeContextMenu()
+        if (!text) { return }
+        if (this.contextReferences.length >= 20 || this.contextReferences.reduce((size, reference) => size + reference.text.length, 0) + text.length > 3000) {
+            this.connectionMessage = 'Selected context is limited to 20 references and 3,000 characters per draft.'
+            return
+        }
+        this.contextReferences = [...this.contextReferences, {
+            id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+            source: this.contextMenu.label,
+            text,
+        }]
+        this.onDraftChanged(this.prompt)
+    }
+
+    removeContextReference (id: string): void {
+        this.contextReferences = this.contextReferences.filter(reference => reference.id !== id)
+        this.onDraftChanged(this.prompt)
+    }
+
+    async cutComposerSelection (): Promise<void> {
+        const input = this.agentPromptInput?.nativeElement
+        const selection = this.contextMenu.selection
+        if (!input || !selection) { this.closeContextMenu(); return }
+        const start = input.selectionStart
+        const end = input.selectionEnd
+        let copied = false
+        try {
+            await navigator.clipboard.writeText(selection)
+            copied = true
+        } catch {
+            copied = this.copyWithTextarea(selection)
+        }
+        if (!copied) {
+            this.closeContextMenu()
+            this.connectionMessage = 'Could not copy the selected text, so it was not cut.'
+            return
+        }
+        this.prompt = `${this.prompt.slice(0, start)}${this.prompt.slice(end)}`
+        this.closeContextMenu()
+        this.onDraftChanged(this.prompt)
+        window.setTimeout(() => {
+            input.focus()
+            input.setSelectionRange(start, start)
+        })
+    }
+
+    async pasteIntoComposer (): Promise<void> {
+        const input = this.agentPromptInput?.nativeElement
+        this.closeContextMenu()
+        if (!input) { return }
+        try {
+            const text = await navigator.clipboard.readText()
+            const start = input.selectionStart
+            const end = input.selectionEnd
+            this.prompt = `${this.prompt.slice(0, start)}${text}${this.prompt.slice(end)}`
+            this.onDraftChanged(this.prompt)
+            window.setTimeout(() => {
+                input.focus()
+                input.setSelectionRange(start + text.length, start + text.length)
+            })
+        } catch {
+            this.connectionMessage = 'Clipboard access is unavailable. Use Ctrl+V in the Agent input.'
+        }
+    }
+
     editQuestion (item: AgentTimelineItem): void {
         if (!item.text || !this.canEditQuestion(item)) {
             return
@@ -815,6 +1104,7 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     get taskBlockReason (): string {
+        const profile = this.selectedConnection
         if (!this.agentState.storageReady) {
             return this.agentState.storageError ?? 'Opening persistent Agent storage.'
         }
@@ -830,17 +1120,26 @@ export class AgentSidebarComponent extends BaseComponent {
         if (this.agentState.thread && !['completed', 'failed', 'cancelled'].includes(this.agentState.thread.status)) {
             return 'Continue this paused task or create a new session before starting another task.'
         }
-        if (!isAgentEndpointAllowed(this.endpoint, this.allowInsecureHttp)) {
+        if (!profile) {
+            return 'Add a model connection in Tabby Settings → Agent.'
+        }
+        if (!isAgentEndpointAllowed(profile.endpoint, profile.allowInsecureHttp)) {
             return 'Use HTTPS for remote model endpoints or enable Allow remote HTTP (insecure).'
+        }
+        if (!this.settings.vaultEnabled) {
+            return 'Enable Tabby Vault and save an API key in Tabby Settings → Agent.'
         }
         if (!this.model.trim()) {
             return 'Enter the model name supported by your endpoint.'
         }
-        if (!this.apiKey.trim()) {
-            return 'Complete Model connection, including an API key.'
-        }
         if (!this.prompt.trim()) {
             return 'Describe the task to enable Start task.'
+        }
+        if (this.taskWithContext.length > 4000) {
+            return 'Question and selected context must fit within 4,000 characters.'
+        }
+        if (!this.apiKey) {
+            return 'The API key is loaded from Vault when you send the request.'
         }
         return ''
     }
@@ -889,66 +1188,6 @@ export class AgentSidebarComponent extends BaseComponent {
         this.bindingMessage = 'Terminal unbound.'
     }
 
-    async saveConnectionSettings (): Promise<void> {
-        const endpoint = this.endpoint.trim().replace(/\/+$/, '')
-        if (!isAgentEndpointAllowed(endpoint, this.allowInsecureHttp)) {
-            this.connectionMessage = 'Use HTTPS for remote endpoints or enable Allow remote HTTP (insecure). Do not put keys or tokens in the URL.'
-            return
-        }
-        if (!this.model.trim()) {
-            this.connectionMessage = 'Enter the model name supported by this endpoint.'
-            return
-        }
-        this.config.store.agent.model.endpoint = endpoint
-        this.config.store.agent.model.model = this.model.trim()
-        this.config.store.agent.model.allowInsecureHttp = this.allowInsecureHttp
-        try {
-            await this.config.save()
-            this.connectionMessage = 'Model endpoint saved.'
-        } catch {
-            this.connectionMessage = 'Could not save model settings.'
-        }
-    }
-
-    async loadApiKeyFromVault (): Promise<void> {
-        if (!this.vault.isEnabled()) {
-            this.connectionMessage = 'Enable Vault in Tabby settings to save API keys.'
-            return
-        }
-        try {
-            const secret = await this.vault.getSecret(AGENT_API_KEY_SECRET_TYPE, { id: AGENT_API_KEY_SECRET_ID })
-            if (!secret) {
-                this.connectionMessage = 'No Agent API key was found in Vault.'
-                return
-            }
-            this.apiKey = secret.value
-            this.connectionMessage = 'API key loaded from Vault.'
-        } catch {
-            this.connectionMessage = 'Could not load the API key from Vault.'
-        }
-    }
-
-    async saveApiKeyToVault (): Promise<void> {
-        if (!this.vault.isEnabled()) {
-            this.connectionMessage = 'Enable Vault in Tabby settings to save API keys.'
-            return
-        }
-        if (!this.apiKey.trim()) {
-            this.connectionMessage = 'Enter an API key first.'
-            return
-        }
-        try {
-            await this.vault.addSecret({
-                type: AGENT_API_KEY_SECRET_TYPE,
-                key: { id: AGENT_API_KEY_SECRET_ID, description: 'Tabby Agent model API key' },
-                value: this.apiKey,
-            })
-            this.connectionMessage = 'API key saved in Vault.'
-        } catch {
-            this.connectionMessage = 'Could not save the API key in Vault.'
-        }
-    }
-
     async startTask (): Promise<void> {
         if (!this.canStartTask) {
             return
@@ -956,20 +1195,15 @@ export class AgentSidebarComponent extends BaseComponent {
         this.startingTask = true
         const sessionId = this.agentState.selectedSessionId
         this.startPendingSessionId = sessionId
-        const task = this.prompt
+        const task = this.taskWithContext
         const replaceLatestTurnId = this.editingQuestion ? this.editingTurnId : null
         try {
-            await this.flushDraft(sessionId, task)
+            await this.flushDraft(sessionId, this.prompt)
             if (this.agentState.selectedSessionId !== sessionId) {
                 this.connectionMessage = 'The selected session changed before the task started. Review the current session and send again.'
                 return
             }
-            await this.coordinator.startTask(task, this.hostLabel, {
-                endpoint: this.endpoint.trim(),
-                model: this.model.trim(),
-                apiKey: this.apiKey,
-                allowInsecureHttp: this.allowInsecureHttp,
-            }, sessionId, replaceLatestTurnId)
+            await this.coordinator.startTask(task, this.hostLabel, await this.currentModelSettings(), sessionId, replaceLatestTurnId)
             // startTask can remain pending while the Agent works. If the user switched
             // sessions meanwhile, never clear or overwrite the newly visible draft.
             if (this.agentState.selectedSessionId === sessionId) {
@@ -977,7 +1211,8 @@ export class AgentSidebarComponent extends BaseComponent {
                 this.editingQuestion = false
                 this.editingTurnId = null
                 this.draftBeforeQuestionEdit = ''
-                await this.coordinator.saveDraft('', sessionId)
+                this.contextReferences = []
+                await this.coordinator.saveDraft('', sessionId, [], this.composerPreferences)
                 this.draftSaveState = 'Draft saved'
             }
         } catch (error) {
@@ -1000,10 +1235,13 @@ export class AgentSidebarComponent extends BaseComponent {
         this.coordinator.rejectPendingAction()
     }
 
-    continueAfterReview (): void {
-        this.coordinator.continueAfterReview(this.currentModelSettings(), this.hostLabel).catch(error => {
+    async continueAfterReview (): Promise<void> {
+        try {
+            await this.flushDraft()
+            await this.coordinator.continueAfterReview(await this.currentModelSettings(), this.hostLabel)
+        } catch (error) {
             this.connectionMessage = String(error)
-        })
+        }
     }
 
     endTaskAfterReview (): void {
@@ -1014,7 +1252,8 @@ export class AgentSidebarComponent extends BaseComponent {
 
     async continuePausedTask (): Promise<void> {
         try {
-            await this.coordinator.continuePausedTask(this.currentModelSettings(), this.hostLabel)
+            await this.flushDraft()
+            await this.coordinator.continuePausedTask(await this.currentModelSettings(), this.hostLabel)
         } catch (error) {
             this.connectionMessage = String(error)
         }
@@ -1099,7 +1338,7 @@ export class AgentSidebarComponent extends BaseComponent {
         }
         this.draftTimer = window.setTimeout(() => {
             this.draftTimer = null
-            void this.coordinator.saveDraft(draft, sessionId).then(() => {
+            void this.coordinator.saveDraft(draft, sessionId, this.contextReferences, this.composerPreferences).then(() => {
                 if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = 'Draft saved' }
             }).catch(() => {
                 if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = 'Draft not saved' }
@@ -1115,10 +1354,7 @@ export class AgentSidebarComponent extends BaseComponent {
             window.clearTimeout(this.draftTimer)
             this.draftTimer = null
         }
-        const selectedSession = this.agentState.sessions.find(session => session.id === requestedSessionId)
-        if (draft === (selectedSession?.draft ?? '')) { return }
-        if (!draft.trim() && !selectedSession) { return }
-        await this.coordinator.saveDraft(draft, requestedSessionId)
+        await this.coordinator.saveDraft(draft, requestedSessionId, this.contextReferences, this.composerPreferences)
         if (this.agentState.selectedSessionId === requestedSessionId) { this.draftSaveState = 'Draft saved' }
     }
 
@@ -1279,12 +1515,31 @@ export class AgentSidebarComponent extends BaseComponent {
         return summary
     }
 
-    private currentModelSettings () {
-        return {
-            endpoint: this.endpoint.trim(),
+    private async currentModelSettings () {
+        const profile = this.selectedConnection
+        if (!profile) { throw new Error('Select a model connection in the Agent composer.') }
+        const snapshot = {
+            endpoint: profile.endpoint.trim(),
             model: this.model.trim(),
-            apiKey: this.apiKey,
-            allowInsecureHttp: this.allowInsecureHttp,
+            allowInsecureHttp: profile.allowInsecureHttp,
+            connectionProfileId: profile.id,
+            reasoningEffort: this.reasoningEffort,
+            supportsReasoningEffort: this.reasoningSupported,
+            replyLanguage: this.settings.replyLanguage,
+        }
+        const apiKey = this.apiKey || await this.settings.getApiKey(profile.id)
+        if (!apiKey) { throw new Error('No API key is saved for this connection in Tabby Vault.') }
+        const currentProfile = this.selectedConnection
+        if (this.selectedConnectionId !== snapshot.connectionProfileId
+            || this.model.trim() !== snapshot.model
+            || currentProfile?.endpoint.trim() !== snapshot.endpoint
+            || currentProfile?.allowInsecureHttp !== snapshot.allowInsecureHttp) {
+            throw new Error('The model selection changed while loading its API key. Review the connection and send again.')
+        }
+        this.apiKey = apiKey
+        return {
+            ...snapshot,
+            apiKey,
         }
     }
 

@@ -1,11 +1,16 @@
 import { Injectable } from '@angular/core'
 import { AgentTaskThread } from './task-session.model'
+import type { AgentComposerPreferences, AgentContextReference } from './agent-settings.service'
 
 export interface StoredAgentSession {
     id: string
     title: string
     thread: AgentTaskThread|null
     draft: string
+    contextReferences?: AgentContextReference[]
+    connectionProfileId?: string|null
+    modelSelection?: string
+    reasoningEffort?: AgentComposerPreferences['reasoningEffort']
     titleManuallySet: boolean
     updatedAt: number
 }
@@ -274,6 +279,19 @@ export class AgentSessionStoreService {
             title: this.redactCredentialLikeText(session.title),
             thread,
             draft: this.redactCredentialLikeText(session.draft).slice(0, 4000),
+            contextReferences: (session.contextReferences ?? []).slice(0, 20).flatMap(reference => {
+                if (!reference || typeof reference.id !== 'string' || typeof reference.text !== 'string') { return [] }
+                return [{
+                    id: reference.id.slice(0, 100),
+                    source: this.redactCredentialLikeText(String(reference.source ?? '')).slice(0, 160),
+                    text: this.redactCredentialLikeText(reference.text).slice(0, 4000),
+                }]
+            }),
+            connectionProfileId: session.connectionProfileId?.slice(0, 120) ?? null,
+            modelSelection: this.redactCredentialLikeText(session.modelSelection ?? '').slice(0, 200),
+            reasoningEffort: session.reasoningEffort === 'low' || session.reasoningEffort === 'high' || session.reasoningEffort === 'very_high'
+                ? session.reasoningEffort
+                : 'medium',
             titleManuallySet: session.titleManuallySet,
             updatedAt: session.updatedAt,
         }

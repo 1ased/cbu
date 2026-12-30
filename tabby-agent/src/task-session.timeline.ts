@@ -8,6 +8,7 @@ export interface AgentTimelineItem {
     title: string
     text?: string
     streaming?: boolean
+    thinking?: boolean
     command?: string
     snapshot?: string
 }

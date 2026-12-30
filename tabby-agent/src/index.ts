@@ -3,9 +3,12 @@ import { CommonModule } from '@angular/common'
 import { Injectable, NgModule } from '@angular/core'
 import { FormsModule } from '@angular/forms'
 import { ConfigProvider, SIDEBAR_PANELS, SidebarService, ToolbarButtonProvider } from 'tabby-core'
+import { SettingsTabProvider } from 'tabby-settings'
 
 import { AgentMarkdownPipe } from './agent-markdown.pipe'
 import { AgentSidebarComponent } from './sidebar.component'
+import { AgentSettingsTabComponent } from './agent-settings-tab.component'
+import { AgentSettingsTabProvider } from './agent-settings-tab.provider'
 
 @Injectable()
 class AgentConfigProvider extends ConfigProvider {
@@ -19,6 +22,12 @@ class AgentConfigProvider extends ConfigProvider {
                 endpoint: 'https://api.openai.com/v1',
                 model: '',
                 allowInsecureHttp: false,
+            },
+            connections: [],
+            behavior: {
+                defaultConnectionId: null,
+                defaultReasoningEffort: 'medium',
+                replyLanguage: 'auto',
             },
         },
     }
@@ -45,9 +54,10 @@ class AgentToolbarButtonProvider extends ToolbarButtonProvider {
         CommonModule,
         FormsModule,
     ],
-    declarations: [AgentSidebarComponent, AgentMarkdownPipe],
+    declarations: [AgentSidebarComponent, AgentSettingsTabComponent, AgentMarkdownPipe],
     providers: [
         { provide: ConfigProvider, useClass: AgentConfigProvider, multi: true },
+        { provide: SettingsTabProvider, useClass: AgentSettingsTabProvider, multi: true },
         {
             provide: SIDEBAR_PANELS,
             useValue: {

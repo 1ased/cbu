@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core'
 import { isAgentEndpointAllowed } from './endpointPolicy'
+import type { AgentReasoningEffort, AgentReplyLanguage } from './agent-settings.service'
 import type { AgentToolDefinition, AgentToolInvocation } from './agent-tool.model'
 
 export type AgentModelRole = 'system'|'user'|'assistant'|'tool'
@@ -25,6 +26,10 @@ export interface AgentModelSettings {
     model: string
     apiKey: string
     allowInsecureHttp: boolean
+    connectionProfileId?: string|null
+    reasoningEffort?: AgentReasoningEffort
+    supportsReasoningEffort?: boolean
+    replyLanguage?: AgentReplyLanguage
 }
 
 export interface AgentModelResponse {
@@ -68,6 +73,9 @@ export class AgentModelService {
             },
             body: JSON.stringify({
                 model: settings.model,
+                ...(settings.supportsReasoningEffort && settings.reasoningEffort
+                    ? { reasoning_effort: settings.reasoningEffort }
+                    : {}),
                 messages,
                 stream: true,
                 tools: tools.length ? tools.map(tool => ({
