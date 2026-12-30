@@ -105,9 +105,8 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     </div>
                     <div class="agent-timeline agent-conversation">
                         <ng-container *ngFor="let item of conversationItems; trackBy: trackTimelineItem">
-                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'" [class.agent-message-streaming]="item.streaming">
+                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'" [class.agent-message-streaming]="item.streaming" [attr.aria-label]="item.kind === 'user' ? 'User message' : 'Agent response'">
                                 <div class="agent-timeline-heading">
-                                    <strong>{{ item.title }}</strong>
                                     <div class="agent-message-actions">
                                         <time *ngIf="!item.streaming">{{ item.timestamp | date: 'shortTime' }}</time>
                                         <span class="agent-streaming-label" *ngIf="item.streaming">Responding</span>
@@ -299,6 +298,13 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-conversation, .agent-conversation * { user-select: text; -webkit-user-select: text; }
         .agent-timeline-user { border-left-color: var(--theme-primary); }
         .agent-timeline-assistant { border-left-color: var(--theme-success, var(--theme-secondary)); }
+        .agent-conversation { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-left: 0; border-left: 0; }
+        .agent-conversation > .agent-timeline-item { width: 100%; margin: 0; }
+        .agent-conversation > .agent-timeline-user { width: fit-content; max-width: 85%; align-self: flex-start; padding: 8px 10px; border: 1px solid var(--theme-secondary); border-left: 3px solid var(--theme-primary); border-radius: 8px; background: var(--theme-bg-more-2); }
+        .agent-conversation > .agent-timeline-assistant { display: flex; flex-direction: column; align-items: flex-end; padding: 2px 0; border: 0; background: transparent; }
+        .agent-conversation .agent-timeline-heading { width: 100%; justify-content: flex-end; }
+        .agent-conversation .agent-markdown { width: fit-content; max-width: 100%; align-self: flex-end; }
+        .agent-conversation .agent-timeline-assistant > .agent-work-details { width: 100%; }
         .agent-timeline-command { border-left-color: var(--bs-warning); }
         .agent-timeline-observation { border-left-color: var(--theme-info, var(--theme-secondary)); }
         .agent-timeline-progress { border-left-color: var(--theme-primary); }
