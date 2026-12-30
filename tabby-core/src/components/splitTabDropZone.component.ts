@@ -21,8 +21,8 @@ import { SplitDropZoneInfo, SplitTabComponent } from './splitTab.component'
     styleUrls: ['./splitTabDropZone.component.scss'],
 })
 export class SplitTabDropZoneComponent extends SelfPositioningComponent {
-    @Input() dropZone: SplitDropZoneInfo
-    @Input() parent: SplitTabComponent
+    @Input() dropZone?: SplitDropZoneInfo
+    @Input() parent?: SplitTabComponent
     @Output() tabDropped = new EventEmitter<BaseTabComponent>()
     @HostBinding('class.active') isActive = false
     @HostBinding('class.highlighted') isHighlighted = false
