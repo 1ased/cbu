@@ -1,5 +1,6 @@
-import { Pipe, PipeTransform } from '@angular/core'
+import { Pipe, PipeTransform, SecurityContext } from '@angular/core'
 import { marked, Renderer } from 'marked'
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser'
 
 const LANGUAGE_ALIASES: Record<string, string|undefined> = {
     js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
@@ -32,7 +33,9 @@ const LITERALS: Record<string, Set<string>> = {
 export class AgentMarkdownPipe implements PipeTransform {
     private readonly renderer = new Renderer()
 
-    constructor () {
+    constructor (
+        private sanitizer: DomSanitizer,
+    ) {
         this.renderer.html = html => this.escapeHtml(html)
         this.renderer.code = (code, info) => {
             const rawLanguage = info.trim().split(/\s+/, 1)[0].toLowerCase()
@@ -48,16 +51,27 @@ export class AgentMarkdownPipe implements PipeTransform {
         }
     }
 
-    transform (source: string|undefined|null): string {
+    transform (source: string|undefined|null): string|SafeHtml {
         if (!source) {
             return ''
         }
         try {
             const html = marked.parse(source, { async: false, breaks: true, renderer: this.renderer }) as string
-            return html.trim() ? html : this.asVisibleText(source)
-        } catch {
-            return this.asVisibleText(source)
-        }
+            const sanitized = this.sanitizer.sanitize(SecurityContext.HTML, html)
+            if (sanitized && this.hasVisibleText(sanitized)) {
+                return this.sanitizer.bypassSecurityTrustHtml(sanitized)
+            }
+        } catch { /* Render the source as escaped text below. */ }
+        const sanitizedText = this.sanitizer.sanitize(SecurityContext.HTML, this.asVisibleText(source))
+        return this.sanitizer.bypassSecurityTrustHtml(sanitizedText ?? '')
+    }
+
+    private hasVisibleText (html: string): boolean {
+        const text = html
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/&(?:nbsp|ensp|emsp|thinsp|hairsp|zwsp|#0*160|#0*8203|#x0*a0|#x0*200b);/gi, ' ')
+            .replace(/[\s\u200B-\u200F\u2060\uFEFF]/g, '')
+        return !!text
     }
 
     private highlightCode (source: string, language: string): string {

@@ -743,7 +743,7 @@ export class AgentSidebarComponent extends BaseComponent {
 
     onMarkdownClick (event: MouseEvent): void {
         if (!(event.target instanceof Element)) { return }
-        const button = event.target.closest<HTMLButtonElement>('[data-agent-copy-code]')
+        const button = event.target.closest<HTMLButtonElement>('.agent-code-copy')
         if (!button) { return }
         const code = button.closest('.agent-code-block')?.querySelector('pre code')?.textContent
         if (code === undefined || code === null) { return }
