@@ -1,6 +1,6 @@
 import { Pipe, PipeTransform, SecurityContext } from '@angular/core'
 import { marked, Renderer } from 'marked'
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser'
+import { DomSanitizer } from '@angular/platform-browser'
 
 const LANGUAGE_ALIASES: Record<string, string|undefined> = {
     js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
@@ -31,14 +31,18 @@ const LITERALS: Record<string, Set<string>> = {
 
 @Pipe({ name: 'agentMarkdown' })
 export class AgentMarkdownPipe implements PipeTransform {
-    private readonly renderer = new Renderer()
+    private renderer: Renderer|null = null
 
     constructor (
         private sanitizer: DomSanitizer,
-    ) {
-        this.renderer.html = html => this.escapeHtml(html)
-        this.renderer.code = (code, info) => {
-            const rawLanguage = info.trim().split(/\s+/, 1)[0].toLowerCase()
+    ) { }
+
+    private getRenderer (): Renderer {
+        if (this.renderer) { return this.renderer }
+        const renderer = new Renderer()
+        renderer.html = html => this.escapeHtml(html)
+        renderer.code = (code, info?: string) => {
+            const rawLanguage = (info ?? '').trim().split(/\s+/, 1)[0].toLowerCase()
             const language = LANGUAGE_ALIASES[rawLanguage] ?? rawLanguage
             const safeLanguage = /^[a-z0-9_+#.-]+$/.test(language) ? language : ''
             const label = safeLanguage || 'Code'
@@ -49,21 +53,24 @@ export class AgentMarkdownPipe implements PipeTransform {
                 + '<button type="button" class="agent-code-copy" data-agent-copy-code aria-label="Copy code block">Copy</button></div>'
                 + '<pre><code' + languageClass + '>' + highlightedCode + '</code></pre></div>\n'
         }
+        this.renderer = renderer
+        return renderer
     }
 
-    transform (source: string|undefined|null): string|SafeHtml {
+    transform (source: string|undefined|null): string {
         if (!source) {
             return ''
         }
         try {
-            const html = marked.parse(source, { async: false, breaks: true, renderer: this.renderer }) as string
+            const html = marked.parse(source, { async: false, breaks: true, renderer: this.getRenderer() }) as string
             const sanitized = this.sanitizer.sanitize(SecurityContext.HTML, html)
             if (sanitized && this.hasVisibleText(sanitized)) {
-                return this.sanitizer.bypassSecurityTrustHtml(sanitized)
+                return sanitized
             }
         } catch { /* Render the source as escaped text below. */ }
-        const sanitizedText = this.sanitizer.sanitize(SecurityContext.HTML, this.asVisibleText(source))
-        return this.sanitizer.bypassSecurityTrustHtml(sanitizedText ?? '')
+        // This path must stay independent of Marked and the sanitizer: even if
+        // either fails, Angular can sanitize the escaped source on [innerHTML].
+        return this.asVisibleText(source)
     }
 
     private hasVisibleText (html: string): boolean {
