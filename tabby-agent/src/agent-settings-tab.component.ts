@@ -246,7 +246,7 @@ export class AgentSettingsTabComponent extends BaseComponent {
             await this.settings.saveApiKey(selectedId, value)
             if (this.selectedId === selectedId) {
                 this.apiKeyInput = ''
-            this.message = 'API 密钥已保存到安全密钥库；密钥内容不会显示。'
+                this.message = 'API 密钥已保存到安全密钥库；密钥内容不会显示。'
             }
             this.error = ''
         } catch (error) {

@@ -1194,13 +1194,13 @@ export class AgentCoordinatorService {
         const latestTurn = thread?.turns.at(-1)
         if (!thread || !latestQuestion || latestQuestion.id !== messageId || latestQuestion.type !== 'userMessage'
             || latestQuestion.turnId !== latestTurn?.id) {
-                throw new Error('只能编辑当前会话中的最新问题。')
+            throw new Error('只能编辑当前会话中的最新问题。')
         }
         if (thread.events.some(event => event.turnId === latestQuestion.turnId && event.type === 'commandSent')) {
-                throw new Error('此问题已向终端发送命令。为避免重复执行，不能编辑。')
+            throw new Error('此问题已向终端发送命令。为避免重复执行，不能编辑。')
         }
         if (this.findUnresolvedAction(thread) ?? this.state.pendingReview) {
-                throw new Error('请先完成待复核的终端操作，再编辑此问题。')
+            throw new Error('请先完成待复核的终端操作，再编辑此问题。')
         }
         if (this.state.activeTaskSessionId) {
             if (this.state.activeTaskSessionId !== thread.id
@@ -1650,7 +1650,7 @@ export class AgentCoordinatorService {
             }
             if (!latestPendingRecord) {
                 if (this.deletingSessionIds.has(record.id)) {
-                throw new Error('此智能体会话正在删除，无法保存。')
+                    throw new Error('此智能体会话正在删除，无法保存。')
                 }
                 return { usage, savedRecord: pendingRecord }
             }
