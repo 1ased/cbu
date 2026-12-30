@@ -712,7 +712,7 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     activityEmptyMessageFor (item: AgentTimelineItem): string {
-        if (item.streaming && !item.text.trim()) { return 'Preparing a response…' }
+        if (item.streaming && !item.text?.trim()) { return 'Preparing a response…' }
         return 'No terminal commands ran for this reply.'
     }
 
