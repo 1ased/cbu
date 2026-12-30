@@ -20,10 +20,10 @@ This file records settled choices. The single current route and status are in pl
 
 12. Capabilities 1–4 are required in the current stage: event-driven kernel, consistent streaming/final rendering, conversation/activity separation, and a tool interface with approval and evidence contracts.
 13. Persistent sessions are the next stage after capabilities 1–4 pass acceptance.
-14. Skills, inspectable context summaries, and moving model/Agent settings to Tabby Settings follow persistent sessions.
+14. Stage 3 is the agreed next development stage after Stage 2 desktop acceptance on 2026-12-30. Its canonical scope, detailed behavior, delivery order, and milestone acceptance checks are in plan.md. Stage 3 preserves all Stage 2 data and safety state; implementation is grouped into conversation/layout and rendering, Settings and composer controls, attachments, inspectable context compression, and separately accepted web search and Skills.
 15. Skills provide operating guidance only. Every suggested command still uses terminal_step and the approval card.
 16. Context summaries must preserve the task goal, target, completed actions, approvals, action IDs, and unresolved or unknown state; users can inspect them.
-17. The response language follows the Tabby interface locale by default. After persistent sessions, users can set an optional language override in Settings.
+17. The response language follows the Tabby interface locale by default; the only explicit overrides are Simplified Chinese and English. A direct language request in a turn takes precedence. The setting controls Agent explanations, summaries, and questions, not code, commands, filenames, quoted text, or tool output.
 18. Runtime steering and queued user messages during an active task are not planned.
 19. Universal Shell completion detection is not planned; keep unknown status and manual review when evidence is insufficient.
 20. Codex/App Server remains a backup option. Do not develop it alongside the built-in Agent.

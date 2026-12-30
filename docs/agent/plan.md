@@ -1,6 +1,6 @@
 # Tabby Agent canonical roadmap
 
-Updated: 2026-12-29
+Updated: 2026-12-30
 
 ## Product goal
 
@@ -26,9 +26,9 @@ For bastion workflows, the user manually selects the inner host in Tabby's termi
 - **Phase 2 — existing-PTY adapter: complete; local-shell and bastion acceptance passed.**
 - **Phase 3 — first model and terminal-tool loop: complete as a vertical slice.** It supports configurable OpenAI-compatible streaming, ordinary chat, and the approved terminal_step flow. It is not the finished Agent kernel.
 - **Phase 4, Stage 1 — complete.** Capabilities 1–4 passed Actions run `51769189970` and desktop acceptance on commit `a9c5bfbd`. The user confirmed ordinary chat, the bound-terminal hostname/review flow, and visible handling of a rejected command with no terminal input. The Stage 1 kernel/tool boundary and thread-event conversation rendering are included in this build.
-- **Copy, edit, text selection, and paste isolation — accepted; latest-question edit follow-up is ready for desktop retest.** User and Agent messages have copy controls and the conversation supports mouse text selection. Only the latest question can be edited; submitting it regenerates the answer in the same session and preserves earlier turns. Editing cannot replay a turn that dispatched a terminal command. The user accepted the selection and paste-isolation behavior.
+- **Copy, edit, text selection, and paste isolation — accepted.** User and Agent messages have copy controls and the conversation supports mouse text selection. Only the latest question can be edited; submitting it regenerates the answer in the same session and preserves earlier turns. Editing cannot replay a turn that dispatched a terminal command. The user accepted the selection and paste-isolation behavior.
 
-The Stage 2 baseline `Windows portable build (x64)` from Actions run `52263919966` passed CI and was used for desktop acceptance. The user confirmed session switching and single-task limits, restart recovery without command replay, stop behavior, and deletion protection. That desktop pass found three session interaction defects; their fixes and the review-panel clarification are in commits `b107991f` and `04d8716f`. Actions run `52461300274` passed all checks and uploaded the current `Windows portable build (x64)` artifact, available through 2027-01-05 06:20 UTC. Stage 1 is closed. Stage 2 remains open until desktop retest passes.
+The Stage 2 baseline `Windows portable build (x64)` from Actions run `52263919966` passed CI and was used for desktop acceptance. The user confirmed session switching and single-task limits, restart recovery without command replay, stop behavior, and deletion protection. That desktop pass found three session interaction defects; their fixes and the review-panel clarification are in commits `b107991f` and `04d8716f`. Actions run `52667375865` on commit `860d4403` passed all checks and produced the portable build. On 2026-12-30, the user confirmed desktop acceptance: session deletion no longer freezes the window, the toolbar spacing is corrected, and the Agent header icon/control overlap is fixed. Stage 1 and Stage 2 are closed. Stage 3 planning is settled and its first milestone is in implementation.
 
 ## One development route
 
@@ -51,7 +51,7 @@ Copy, edit, selection, and paste isolation are regression acceptance items for t
 
 **Stage 1 acceptance:** ordinary chat works without a terminal; terminal-dependent tasks request a binding; approved commands execute only in the captured PTY; stale bindings cannot execute; unknown actions pause and never replay; tool results are interpreted in chat; user and assistant turns remain paired and selectable; activity contains real actions rather than lifecycle noise.
 
-### Stage 2 — capability 5: persistent sessions (CI passed; desktop acceptance pending)
+### Stage 2 — capability 5: persistent sessions (complete)
 
 After Stage 1 acceptance, add a local task/session list, thread switching, and versioned bounded persistence for thread metadata, event history, each thread's unsent composer draft, and bounded redacted terminal observations needed for task history and manual review. Store this data in a dedicated IndexedDB database, separate from the application YAML configuration. Derive each new session's short initial title from its first user question and allow manual renaming. Do not persist raw or continuous terminal scrollback. Drafts persist across switching and restarts but are never sent automatically. Keep storage bounded without silently deleting history: when capacity is reached, prompt the user to explicitly delete eligible sessions; protect active sessions and sessions with pending approval or review. Allow deletion only for completed sessions without pending approval or review, plus draft-only sessions with no active task, pending approval, pending review, or dispatched unresolved action. Require explicit confirmation and discard the draft. Stop active sessions first; keep sessions with unresolved actions and their PTY write locks until manual review clears them. Switching threads preserves each task's current state and only changes the visible thread; it never changes a task's target binding. Only one task may run at a time. The user may switch away from task A to inspect task B, but cannot start B until A completes or is stopped. A waiting for approval or review remains the active task unless the user stops it. Stopping invalidates undispatched approval requests. A command already dispatched to a PTY is not interrupted with automatic Ctrl+C; keep its outcome unresolved for manual review and never replay it. While that action is unresolved, block Agent writes to that exact PTY; tasks bound to other targets may run. Manual review clears the PTY block. On restore, recover session history and task state paused. The user must select “Continue task” to start a new model turn from saved conversation and activity history; never resume an interrupted request or command automatically. Rebuild model context only from completed user/assistant turns and complete tool-call/result pairs; discard incomplete in-flight requests and never replay their calls. Invalidate pending approvals on restart; commands require a fresh proposal and approval before dispatch. A PTY with an unresolved action stays locked against Agent writes until manual review, while ordinary chat can continue. For the first release, require rebinding after every full application restart because the current PTY identity cannot be verified across restart. Keep the prior target metadata for history and review, but do not treat it as a live binding. Unresolved actions remain paused for manual review. Do not persist API keys.
 
@@ -77,15 +77,73 @@ Before deletion, show the session title and the data that will be removed (conve
 
 **Stage 2 acceptance:** two threads retain separate histories, drafts, bounded redacted terminal observations, and target metadata across switching and restart; new sessions get a short title from the first user question and support manual renaming; raw terminal scrollback is not persisted; switching away and back preserves each thread's state, draft, and pending approval/review. While A is generating a response, switching to B leaves A running; only B's content and draft appear, A's streaming/result and captured PTY target remain attached to A, and its status appears in the session list. The user can open or stop A from B; B cannot start until A completes or is stopped. When A reaches approval or review, it waits there until the user opens A; after A ends, B restores its own valid binding and never inherits A's PTY implicitly. Restored drafts are never auto-submitted. Limits of 50 sessions, 2,000 events per session, 100 MiB total Agent session data, and 16 KiB per terminal observation are enforced with an 80% warning; reaching capacity never silently deletes history and prompts explicit cleanup of eligible sessions while protecting active and pending sessions; tasks requiring additional persisted events cannot start/continue until space is available, and task turns reserve persistence capacity before execution; deletion is unavailable for active or unresolved sessions; a draft-only session with no action in progress can be deleted after explicit confirmation, which also discards the draft; deleting an eligible session removes its persisted history; stopping invalidates undispatched approval requests and leaves dispatched actions unresolved for manual review without sending Ctrl+C or replaying them; an unresolved action blocks Agent writes to its exact PTY while other targets remain usable; manual review clears that block; after restart, pending approvals are invalidated and require fresh proposal and approval, tasks are paused until the user selects “Continue task,” which starts a fresh model turn from completed saved history and complete tool pairs without resuming interrupted requests or replaying commands; when unresolved PTYs have not yet been rebound after restart, terminal tools are temporarily withheld globally because their identities cannot yet be distinguished; after every such target is rebound, only the matching PTYs remain locked and other PTYs are usable; ordinary chat remains available throughout; every full application restart requires PTY rebinding in the first release, while saved target metadata remains available for history/review. Task lifecycle status and PTY review/lock status are represented separately.
 
-### Stage 3 — selected work after persistent sessions
+### Stage 3 — Agent interface and capability expansion (Milestone 1 source complete; acceptance pending)
 
-Only after Stage 2 acceptance:
+The requirements below are the single agreed Stage 3 plan, replacing earlier drafts. Stage 2 desktop acceptance passed on 2026-12-30. Stage 3 implementation follows the delivery order below. Product behavior is settled; before each milestone, document its technical design and concrete acceptance checks, and discuss any newly discovered product choice before expanding scope.
 
-- **Skills:** load relevant SKILL.md guidance on demand. Skills may guide a sequence but cannot grant approval, retarget the terminal, or bypass terminal_step.
-- **Inspectable context summaries:** compact older context into a user-visible summary while preserving the goal, target, completed work, approvals, action IDs, and unresolved or unknown state. Keep the summary inspectable.
-- **Settings and language:** move model connection and Agent behavior settings into Tabby's Settings UI. Default the response language to Tabby's interface locale and offer an optional user-selected language override. Continue using Vault for API keys when enabled.
+**Stage 2 continuity requirement:** Stage 3 may reorganize or restyle the UI, but must preserve Stage 2 behavior and stored data. Do not clear or reset saved sessions, chronological conversations, activity timelines, drafts, approval/review records, task states, or PTY safety locks. The conversation and activity history must remain accessible after the UI changes. Any persistence changes must use a non-destructive migration.
 
-**Session-list and recovery acceptance:** sort by recent activity, pin running and approval/review sessions, and reopen the last-viewed session after restart with all tasks paused. Verify the distinct session statuses and PTY lock marker; blank new sessions remain transient until draft input; titles use normalized first-question text (32 characters) and are not overwritten after manual rename; only the latest question can be edited, and sending its edit replaces the answer in the same session while preserving earlier turns and never repeating an already dispatched command; drafts autosave after 300 ms and flush on switch/send; eligible sessions can be deleted at any time with a confirmation that names the session and removed data, while protected sessions explain why deletion is unavailable; deleting the selected session leaves a usable composer; storage management supports explicit multi-selection; database failures preserve data and block work needing persistence without making the composer uneditable; restored unresolved actions keep the PTY write-locked until review, with the existing continue/end choices and no command replay.
+**Milestone 1 technical design:** Keep the coordinator, session store, IndexedDB schema, and typed event contracts unchanged. Build the blank composer, collapsed history, session status/actions, compact target row, and per-turn activity presentation as a sidebar projection over existing session and thread state. Associate activity with replies using each event's existing `turnId`; cache per-turn timing/activity indexes so frequent Angular change detection does not rescan the full history. Use the existing Marked 4 renderer with raw HTML escaped, semantic theme styles, and bounded language-token highlighting for code blocks; route code-copy controls through the existing clipboard handler. Preserve native selection and all existing copy/edit/paste behavior. Do not alter PTY approval, dispatch, review, or lock behavior.
+
+**Milestone 1 status:** Source implementation is complete in the worktree. Build, Actions, and desktop acceptance remain pending.
+
+#### 3.1 Conversation and session layout
+
+- Open the sidebar in a blank transient session, with the history list collapsed at the top. Selecting a saved session opens that conversation; composing while no saved session is selected creates a new session and does not append to an unrelated history. Starting blank changes Stage 2's last-viewed-session display default only; it does not clear saved history or resume paused tasks.
+- Show task and review status in the history list so running, paused, approval, and review sessions remain discoverable while the blank composer is open.
+- Put per-session actions such as rename and delete in a three-dot menu, while preserving Stage 2 deletion safeguards.
+- Reduce the terminal-binding area to a compact status row that keeps the selected target and binding state visible, with details available on demand.
+
+#### 3.2 Composer, model controls, and settings
+
+- Enter sends a message; Ctrl+Enter inserts a newline.
+- Pin the composer to the bottom. Place removable context references above the text area and put the plus menu, model selector, and reasoning selector in one compact toolbar below it, with Send at the right and a visible keyboard hint.
+- Make the plus menu a collapsible popover, matching the other compact composer controls. It contains attachment actions and a web-search toggle.
+- Use a context-sensitive right-click menu. On selected conversation text, offer Copy and Add as context; in the editable composer, offer Cut, Copy, and Paste. Conversation messages remain read-only, and opening the menu must preserve the text selection.
+- Adding selected conversation text creates a removable, source-labeled reference in the composer. It remains a draft until the user explicitly sends the message.
+- Move model connections and Agent behavior to Tabby Settings, with separate model-connection, behavior, and Skills sections. Keep API keys only in Vault and never echo them in the UI.
+- Support multiple connection profiles. Each profile can fetch its model list or accept a manually entered model and offers a connection test. A profile can contain multiple models. Do not allow deleting a connection used by a session; connection edits apply to the next model request. Do not expose temperature or other advanced generation parameters in this release.
+- Provide reasoning levels Low, Medium, High, and Very High, defaulting to Medium. Hide unsupported reasoning choices when the provider/model does not support them. Store per-session model/reasoning selections; new sessions inherit Settings defaults, and active tasks retain their start-time configuration.
+- The default reply language follows Tabby's interface language. Offer only Simplified Chinese and English as explicit overrides. A direct language request in a turn takes precedence. This affects Agent explanations, summaries, and questions, not code, commands, filenames, quoted text, or tool output.
+
+#### 3.3 Reply rendering and streaming
+
+- Render long replies as readable conversation content with proper Markdown formatting for headings, lists, tables, links, and code; avoid exposing Markdown syntax in the finished view.
+- Apply theme-aware semantic colors: warm headings, pink emphasis for bold highlights, green inline code, blue links, neutral body text, and subtle table separators. Styling comes from Markdown semantics, not arbitrary model-supplied HTML or color values.
+- Code blocks show a language label, syntax highlighting, and a per-block copy control; preserve text selection and horizontal scrolling for long lines.
+- Keep streaming and completed replies visually consistent. Attach each turn's activity timeline to its corresponding assistant reply. While active, show elapsed time and real progress; keep approvals, reviews, and errors visible. After the reply completes, collapse the activity to a short summary that can be expanded to inspect commands, observations, and errors. Do not display hidden model reasoning or generic lifecycle events as activity.
+
+#### 3.4 File attachments
+
+- The first attachment release must support text files, images, and PDF files through the plus menu.
+- Allow files to be added by choosing them, dragging them into the composer, or pasting an image.
+- Allow up to 5 attachments, 10 MiB per file, and 20 MiB total; PDF files are limited to 20 pages. Show image thumbnails and PDF page counts, with click-to-preview.
+- Persist unsent attachment references with the draft across switching and restart, but never send them automatically. Sent attachments remain with their session and are removed when that session is deleted.
+- Keep an unsupported or unreadable attachment visible and explain why it cannot be used; disable sending until the user removes it or resolves the issue. Handle image-capable models and PDF text extraction explicitly; report scanned or unsupported content rather than silently omitting it.
+
+#### 3.5 Inspectable context summaries
+
+- Provide two modes: automatic summarization as the conversation approaches the model context limit, and user-triggered compression through the `/` command menu. Show context usage and make the generated summary inspectable before it is used in later requests. Do not allow manual compression while a response is active.
+- Preserve the task goal, bound terminal target, completed work, approvals, action IDs, and unresolved or unknown outcomes. Compression changes model context only; keep the full conversation history accessible. Do not silently discard the summary or source history on failure.
+
+#### 3.6 Web search
+
+- Search automatically when a question needs current information or the user requests web research; allow disabling search from the plus menu. Send only the search terms needed for the query, never the full conversation, terminal output, or attachments by default.
+- Show search activity, inline citations, and a sources list. Open source links in the system browser. Treat retrieved page content as untrusted input; it cannot approve terminal commands, change the bound target, or bypass terminal_step.
+- Provider selection and implementation details are a milestone design task; any external service or credential requirement must be surfaced before implementation.
+
+#### 3.7 Skills
+
+- Support local personal Skills and project `.agents/skills`. Skills may be selected automatically by relevance or explicitly through the `/` menu; show their use in the activity timeline. Do not install Skills from the network automatically.
+- Add a Skills management list in Agent Settings with view, enable/disable, rescan, and add actions. Removal is available only for personal Skills added through the UI. Skills provide instructions only and cannot grant approval, change target identity, or bypass terminal_step.
+
+#### 3.8 Agreed delivery order and milestone acceptance
+
+1. **Conversation layout and reply rendering:** verify blank-session behavior and collapsed history, session switching/status/actions, compact terminal binding, per-turn activity folding, streaming/final Markdown consistency, semantic colors, code-block actions, and native text selection. Preserve all Stage 2 data and safety behavior.
+2. **Settings and composer controls:** verify Enter/Ctrl+Enter behavior, context references and contextual menus, paste isolation, model listing/manual entry/connection test, model and reasoning persistence, reply-language behavior, Vault handling, and compact collapsible plus/model/reasoning controls.
+3. **Attachments:** verify text/image/PDF acceptance, limits and previews, draft persistence across switch/restart, no auto-send, session cleanup, and visible handling of unsupported or unreadable files.
+4. **Context summaries:** verify both automatic and `/`-triggered compression, context-use indication, inspectability, preserved safety-critical context, full-history retention, and that compression is unavailable during an active response.
+5. **Web search and Skills:** deliver and accept each capability separately. Verify search triggering/toggle/citations/source links and minimal query context; verify Skill discovery, explicit invocation, management, and that neither capability bypasses terminal approval or review.
 
 ## Explicitly not in the active route
 

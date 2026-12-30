@@ -2,6 +2,7 @@ import type { AgentTaskEvent } from './task-session.model'
 
 export interface AgentTimelineItem {
     id: string
+    turnId?: string
     timestamp: number
     kind: 'user'|'assistant'|'command'|'observation'|'progress'|'status'|'error'
     title: string
@@ -12,7 +13,7 @@ export interface AgentTimelineItem {
 }
 
 export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimelineItem[] {
-    return events.map((event): AgentTimelineItem => {
+    const items = events.map((event): AgentTimelineItem => {
         switch (event.type) {
             case 'threadStarted':
                 return { id: event.id, timestamp: event.timestamp, kind: 'status', title: 'Task started' }
@@ -83,4 +84,5 @@ export function createAgentTimelineItems (events: AgentTaskEvent[]): AgentTimeli
                 return { id: event.id, timestamp: event.timestamp, kind: 'error', title: 'Error', text: event.message }
         }
     })
+    return items.map((item, index) => ({ ...item, turnId: events[index].turnId }))
 }

@@ -15,31 +15,60 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
     selector: 'tabby-agent-sidebar',
     template: `
         <div class="agent-panel" (keydown)="isolateAgentPaste($event)">
-            <div class="agent-target-card">
-                <div class="agent-section-title">Terminal target</div>
-                <div class="agent-muted" *ngIf="activeTaskElsewhere">The terminal binding shown here belongs to {{ activeTaskSessionTitle }}. Its target stays fixed until that task ends.</div>
-                <div class="agent-candidate" *ngIf="currentTerminal as terminal; else noTerminal">
-                    <span class="fas fa-terminal"></span>
-                    <span class="agent-candidate-title">{{ terminal.displayTitle }}</span>
+            <section class="agent-session-history">
+                <div class="agent-session-toolbar">
+                    <button class="agent-history-toggle" type="button" (click)="toggleSessionHistory()" [attr.aria-expanded]="historyExpanded" aria-controls="agent-session-history-list">
+                        <span class="fas fa-history" aria-hidden="true"></span>
+                        <span>History</span>
+                        <span class="agent-history-count">{{ agentState.sessions.length }}</span>
+                        <span class="fas" [class.fa-chevron-down]="!historyExpanded" [class.fa-chevron-up]="historyExpanded" aria-hidden="true"></span>
+                    </button>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="newSession()" [disabled]="!agentState.storageReady || sessionNavigationBusy || startingTask">New chat</button>
                 </div>
-                <ng-template #noTerminal>
-                    <div class="agent-muted">Focus a terminal pane to choose a target.</div>
-                </ng-template>
-                <button class="btn btn-primary btn-sm agent-bind-button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive || activeTaskElsewhere">Bind focused terminal</button>
-                <div class="agent-binding-feedback" role="status" aria-live="polite" *ngIf="bindingMessage">{{ bindingMessage }}</div>
-
-                <div class="agent-bound-target" *ngIf="boundTerminal">
-                    <div class="agent-bound-row">
-                        <span class="fas" [class.fa-link]="bindingValid" [class.fa-triangle-exclamation]="!bindingValid"></span>
-                        <strong>{{ bindingValid ? 'Bound target' : 'Binding expired' }}</strong>
+                <div class="agent-active-task-banner agent-muted" *ngIf="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== agentState.selectedSessionId">
+                    <span>{{ activeTaskSessionTitle }} · {{ activeTaskStatus }}</span>
+                    <button class="btn btn-sm btn-link" type="button" (click)="openActiveTask()">Open</button>
+                    <button class="btn btn-sm btn-link" type="button" (click)="stopTask()" [disabled]="!canStopActiveTask">Stop</button>
+                </div>
+                <div id="agent-session-history-list" class="agent-history-content" *ngIf="historyExpanded">
+                    <div class="agent-storage-warning" role="status" *ngIf="agentState.unboundReviewCount">
+                        {{ agentState.unboundReviewCount }} terminal review{{ agentState.unboundReviewCount === 1 ? '' : 's' }} from the previous run must be rebound before Agent commands can be sent. Open each session marked Review required and bind its original terminal; other PTYs unlock after their identity is established.
                     </div>
-                    <div class="agent-muted">{{ boundTerminal.displayTitle }}</div>
-                    <label class="form-label" for="agent-host-label">Host label you confirmed in the terminal</label>
-                    <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive || activeTaskElsewhere" maxlength="128" placeholder="For example: selected bastion host">
-                    <button class="btn btn-outline-secondary btn-sm mt-2" (click)="clearBinding()" [disabled]="agentState.taskActive || activeTaskElsewhere">Unbind</button>
+                    <div class="agent-session-list" *ngIf="agentState.sessions.length; else noSessions">
+                        <div class="agent-session-entry" *ngFor="let session of agentState.sessions">
+                            <div class="agent-session-row">
+                                <div class="agent-session-title-editor" *ngIf="renameSessionId === session.id">
+                                    <input #renameSessionInput class="form-control form-control-sm" type="text" [(ngModel)]="renameTitle" maxlength="80" [attr.aria-label]="'Rename ' + session.title" (keydown.enter)="$event.preventDefault(); saveSessionRename(session)" (keydown.escape)="cancelSessionRename()">
+                                    <button class="btn btn-sm btn-primary" type="button" (click)="saveSessionRename(session)" [disabled]="!renameTitle.trim() || renameSaving">Save</button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="cancelSessionRename()" [disabled]="renameSaving">Cancel</button>
+                                    <small class="agent-storage-error" *ngIf="renameError" role="alert">{{ renameError }}</small>
+                                </div>
+                                <button class="agent-session-open" *ngIf="renameSessionId !== session.id" type="button" (click)="switchSession(session.id)" [disabled]="sessionNavigationBusy || startingTask" [class.agent-session-selected]="session.id === agentState.selectedSessionId" [title]="session.title">
+                                    <strong>{{ session.title }}</strong>
+                                    <small>{{ storedSessionStatus(session) }}</small>
+                                </button>
+                                <button class="agent-copy-button agent-session-menu-toggle" *ngIf="renameSessionId !== session.id" type="button" (click)="toggleSessionActions(session.id)" [attr.aria-expanded]="openSessionActionsId === session.id" [attr.aria-controls]="'agent-session-actions-' + session.id" [attr.aria-label]="'Actions for ' + session.title" title="Session actions"><span class="fas fa-ellipsis-h" aria-hidden="true"></span></button>
+                            </div>
+                            <div class="agent-session-menu-content" *ngIf="openSessionActionsId === session.id" [id]="'agent-session-actions-' + session.id">
+                                <button type="button" (click)="beginSessionRename(session)"><span class="fas fa-edit" aria-hidden="true"></span> Rename</button>
+                                <button type="button" (click)="confirmDeleteSession(session)" [disabled]="!isSessionDeletable(session)" [title]="isSessionDeletable(session) ? 'Delete session' : sessionDeleteReason(session)"><span class="fas fa-trash" aria-hidden="true"></span> Delete</button>
+                                <label><input type="checkbox" [checked]="selectedForDeletion.has(session.id)" [disabled]="!isSessionDeletable(session)" (change)="toggleSessionDeletion(session.id, $event)"> Select for cleanup</label>
+                            </div>
+                        </div>
+                    </div>
+                    <ng-template #noSessions><div class="agent-muted agent-history-empty">No saved conversations yet.</div></ng-template>
+                    <div class="agent-storage-usage agent-muted">Agent storage: {{ storageUsageLabel }} · {{ agentState.storageUsage.sessions }}/50 sessions</div>
+                    <div class="agent-storage-warning" *ngIf="agentState.storageUsage.warning">Agent history is using {{ storageUsageLabel }}. Delete eligible sessions to make room; history is never removed automatically.</div>
+                    <div class="agent-storage-error" role="alert" *ngIf="agentState.storageError">
+                        {{ agentState.storageError }}
+                        <button class="btn btn-sm btn-outline-secondary mt-1" type="button" (click)="retryStorage()">Retry storage</button>
+                    </div>
+                    <div class="agent-session-bulk" *ngIf="selectedForDeletion.size">
+                        <span>{{ selectedForDeletion.size }} selected</span>
+                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="confirmDeleteSelected()">Delete selected</button>
+                    </div>
                 </div>
-            </div>
-
+            </section>
             <details class="agent-settings">
                 <summary>Model connection</summary>
                 <div class="agent-settings-fields">
@@ -64,44 +93,6 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
             </details>
 
             <div class="agent-chat">
-                <div class="agent-session-toolbar">
-                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="newSession()" [disabled]="!agentState.storageReady || sessionNavigationBusy || startingTask">New session</button>
-                    <span class="agent-muted" *ngIf="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== agentState.selectedSessionId">
-                        {{ activeTaskSessionTitle }} is {{ activeTaskStatus }}. It remains active while you view this session.
-                        <button class="btn btn-sm btn-link" type="button" (click)="openActiveTask()">Open active task</button>
-                        <button class="btn btn-sm btn-link" type="button" (click)="stopTask()" [disabled]="!canStopActiveTask">Stop task</button>
-                    </span>
-                </div>
-                <div class="agent-storage-warning" role="status" *ngIf="agentState.unboundReviewCount">
-                    {{ agentState.unboundReviewCount }} terminal review{{ agentState.unboundReviewCount === 1 ? '' : 's' }} from the previous run must be rebound before Agent commands can be sent. Open each session marked Review required and bind its original terminal; other PTYs unlock for Agent use after their identity is established.
-                </div>
-                <div class="agent-session-list" *ngIf="agentState.sessions.length">
-                    <div class="agent-session-row" *ngFor="let session of agentState.sessions">
-                        <div class="agent-session-title-editor" *ngIf="renameSessionId === session.id">
-                            <input #renameSessionInput class="form-control form-control-sm" type="text" [(ngModel)]="renameTitle" maxlength="80" [attr.aria-label]="'Rename ' + session.title" (keydown.enter)="$event.preventDefault(); saveSessionRename(session)" (keydown.escape)="cancelSessionRename()">
-                            <button class="btn btn-sm btn-primary" type="button" (click)="saveSessionRename(session)" [disabled]="!renameTitle.trim() || renameSaving">Save</button>
-                            <button class="btn btn-sm btn-outline-secondary" type="button" (click)="cancelSessionRename()" [disabled]="renameSaving">Cancel</button>
-                            <small class="agent-storage-error" *ngIf="renameError" role="alert">{{ renameError }}</small>
-                        </div>
-                        <button class="agent-session-open" *ngIf="renameSessionId !== session.id" type="button" (click)="switchSession(session.id)" [disabled]="sessionNavigationBusy || startingTask" [class.agent-session-selected]="session.id === agentState.selectedSessionId" [title]="session.title">
-                            <strong>{{ session.title }}</strong>
-                            <small>{{ storedSessionStatus(session) }}</small>
-                        </button>
-                        <button class="agent-copy-button" *ngIf="renameSessionId !== session.id" type="button" (click)="beginSessionRename(session)" title="Rename session" aria-label="Rename session"><span class="fas fa-edit"></span></button>
-                        <button class="agent-copy-button" type="button" (click)="confirmDeleteSession(session)" [disabled]="!isSessionDeletable(session)" [title]="isSessionDeletable(session) ? 'Delete session' : sessionDeleteReason(session)" aria-label="Delete session"><span class="fas fa-trash"></span></button>
-                        <input type="checkbox" [checked]="selectedForDeletion.has(session.id)" [disabled]="!isSessionDeletable(session)" (change)="toggleSessionDeletion(session.id, $event)" [attr.aria-label]="'Select ' + session.title + ' for deletion'">
-                    </div>
-                </div>
-                <div class="agent-storage-usage agent-muted">Agent storage: {{ storageUsageLabel }} · {{ agentState.storageUsage.sessions }}/50 sessions</div>
-                <div class="agent-storage-warning" *ngIf="agentState.storageUsage.warning">Agent history is using {{ storageUsageLabel }}. Delete eligible sessions to make room; history is never removed automatically.</div>
-                <div class="agent-storage-error" role="alert" *ngIf="agentState.storageError">
-                    {{ agentState.storageError }}
-                    <button class="btn btn-sm btn-outline-secondary mt-1" type="button" (click)="retryStorage()">Retry storage</button>
-                </div>
-                <div class="agent-session-bulk" *ngIf="selectedForDeletion.size">
-                    <span>{{ selectedForDeletion.size }} selected</span>
-                    <button class="btn btn-sm btn-outline-danger" type="button" (click)="confirmDeleteSelected()">Delete selected</button>
-                </div>
                 <ng-container *ngIf="agentState.thread as thread; else emptyState">
                     <div class="agent-thread-summary">
                         <div class="agent-thread-heading">
@@ -134,38 +125,38 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                     </div>
                                 </div>
                                 <div class="agent-message-text" *ngIf="item.kind === 'user' && item.text">{{ item.text }}</div>
-                                <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown"></div>
+                                <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown" (click)="onMarkdownClick($event)"></div>
+                                <details class="agent-work-details" *ngIf="item.kind === 'assistant'" [open]="item.streaming || isActiveTurn(item.turnId)">
+                                    <summary>
+                                        <span>Worked for {{ workedDurationFor(item) }}</span>
+                                        <span class="agent-work-summary">{{ workSummaryFor(item) }}</span>
+                                    </summary>
+                                    <div class="agent-work-body">
+                                        <article class="agent-timeline-item agent-work-item" *ngFor="let activity of activityItemsFor(item.turnId); trackBy: trackTimelineItem" [class.agent-timeline-command]="activity.kind === 'command'" [class.agent-timeline-observation]="activity.kind === 'observation'" [class.agent-timeline-progress]="activity.kind === 'progress'" [class.agent-timeline-error]="activity.kind === 'error'">
+                                            <div class="agent-timeline-heading">
+                                                <strong>{{ activity.title }}</strong>
+                                                <time>{{ activity.timestamp | date: 'shortTime' }}</time>
+                                            </div>
+                                            <div class="agent-message-text" *ngIf="activity.text">{{ activity.text }}</div>
+                                            <pre class="agent-timeline-command-text" *ngIf="activity.command">{{ activity.command }}</pre>
+                                            <details class="agent-timeline-snapshot" *ngIf="activity.snapshot">
+                                                <summary>Captured terminal screen</summary>
+                                                <pre>{{ activity.snapshot }}</pre>
+                                            </details>
+                                        </article>
+                                        <section class="agent-reported-files" *ngIf="reportedFilesFor(item.text).length">
+                                            <strong>Files reported by Agent</strong>
+                                            <ul>
+                                                <li *ngFor="let file of reportedFilesFor(item.text)"><code>{{ file }}</code></li>
+                                            </ul>
+                                            <div class="agent-muted">Based on the final response and observed terminal output; the app has not independently inspected the target filesystem.</div>
+                                        </section>
+                                        <div class="agent-muted" *ngIf="!activityItemsFor(item.turnId).length && !reportedFilesFor(item.text).length">{{ activityEmptyMessageFor(item) }}</div>
+                                    </div>
+                                </details>
                             </article>
                         </ng-container>
                     </div>
-                    <details class="agent-work-details" [open]="agentState.taskActive">
-                        <summary>
-                            <span>Worked for {{ workedDuration }}</span>
-                            <span class="agent-work-summary">{{ workSummary }}</span>
-                        </summary>
-                        <div class="agent-work-body">
-                            <article class="agent-timeline-item agent-work-item" *ngFor="let item of activityItems; trackBy: trackTimelineItem" [class.agent-timeline-command]="item.kind === 'command'" [class.agent-timeline-observation]="item.kind === 'observation'" [class.agent-timeline-progress]="item.kind === 'progress'" [class.agent-timeline-error]="item.kind === 'error'">
-                                <div class="agent-timeline-heading">
-                                    <strong>{{ item.title }}</strong>
-                                    <time>{{ item.timestamp | date: 'shortTime' }}</time>
-                                </div>
-                                <div class="agent-message-text" *ngIf="item.text">{{ item.text }}</div>
-                                <pre class="agent-timeline-command-text" *ngIf="item.command">{{ item.command }}</pre>
-                                <details class="agent-timeline-snapshot" *ngIf="item.snapshot">
-                                    <summary>Captured terminal screen</summary>
-                                    <pre>{{ item.snapshot }}</pre>
-                                </details>
-                            </article>
-                            <section class="agent-reported-files" *ngIf="reportedFiles.length">
-                                <strong>Files reported by Agent</strong>
-                                <ul>
-                                    <li *ngFor="let file of reportedFiles"><code>{{ file }}</code></li>
-                                </ul>
-                                <div class="agent-muted">Based on the final response and observed terminal output; the app has not independently inspected the target filesystem.</div>
-                            </section>
-                            <div class="agent-muted" *ngIf="!activityItems.length && !reportedFiles.length">{{ activityEmptyMessage }}</div>
-                        </div>
-                    </details>
                     <div class="agent-copy-feedback" role="status" aria-live="polite" *ngIf="copyFeedback">{{ copyFeedback }}</div>
                 </ng-container>
                 <ng-template #emptyState>
@@ -174,6 +165,37 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                     </div>
                 </ng-template>
             </div>
+
+            <details class="agent-target-card" [open]="!!agentState.pendingReview">
+                <summary class="agent-target-summary">
+                    <span class="fas fa-terminal" aria-hidden="true"></span>
+                    <strong>Terminal</strong>
+                    <span class="agent-target-state" [class.agent-target-bound]="bindingValid" [class.agent-target-invalid]="!!boundTerminal && !bindingValid">
+                        {{ bindingValid ? 'Bound' : boundTerminal ? 'Binding expired' : 'Not bound' }}
+                    </span>
+                    <span class="agent-target-name">{{ boundTerminal?.displayTitle || currentTerminal?.displayTitle || 'Choose a terminal when needed' }}</span>
+                </summary>
+                <div class="agent-target-content">
+                    <div class="agent-muted" *ngIf="activeTaskElsewhere">The terminal binding shown here belongs to {{ activeTaskSessionTitle }}. Its target stays fixed until that task ends.</div>
+                    <div class="agent-candidate" *ngIf="currentTerminal as terminal; else noTerminal">
+                        <span class="fas fa-terminal" aria-hidden="true"></span>
+                        <span class="agent-candidate-title">Focused terminal: {{ terminal.displayTitle }}</span>
+                    </div>
+                    <ng-template #noTerminal><div class="agent-muted">Focus a terminal pane to choose a target.</div></ng-template>
+                    <button class="btn btn-primary btn-sm agent-bind-button" type="button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive || activeTaskElsewhere">Bind focused terminal</button>
+                    <div class="agent-binding-feedback" role="status" aria-live="polite" *ngIf="bindingMessage">{{ bindingMessage }}</div>
+                    <div class="agent-bound-target" *ngIf="boundTerminal">
+                        <div class="agent-bound-row">
+                            <span class="fas" [class.fa-link]="bindingValid" [class.fa-triangle-exclamation]="!bindingValid" aria-hidden="true"></span>
+                            <strong>{{ bindingValid ? 'Bound target' : 'Binding expired' }}</strong>
+                        </div>
+                        <div class="agent-muted">{{ boundTerminal.displayTitle }}</div>
+                        <label class="form-label" for="agent-host-label">Host label you confirmed in the terminal</label>
+                        <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive || activeTaskElsewhere" maxlength="128" placeholder="For example: selected bastion host">
+                        <button class="btn btn-outline-secondary btn-sm mt-2" type="button" (click)="clearBinding()" [disabled]="agentState.taskActive || activeTaskElsewhere">Unbind</button>
+                    </div>
+                </div>
+            </details>
 
             <div class="agent-error" *ngIf="agentState.error">
                 <div>{{ agentState.error }}</div>
@@ -310,6 +332,52 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
         .agent-composer-hint { margin-top: 6px; }
         .agent-composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
         .agent-composer-footer .agent-muted { margin-right: auto; }
+        .agent-panel { overflow: hidden; }
+        .agent-session-history { flex: 0 0 auto; padding: 6px 10px; border-bottom: 1px solid var(--theme-secondary); }
+        .agent-history-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 5px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--theme-fg); font: inherit; cursor: pointer; }
+        .agent-history-toggle:hover, .agent-history-toggle:focus-visible { background: var(--theme-bg-more-2); }
+        .agent-history-count { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--theme-bg-more-2); color: var(--theme-fg-more-2); font-size: 11px; text-align: center; }
+        .agent-session-toolbar { justify-content: space-between; margin: 0; }
+        .agent-active-task-banner { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 4px; padding-left: 7px; }
+        .agent-history-content { max-height: 36vh; overflow-y: auto; padding: 7px 2px 2px; }
+        .agent-history-empty { padding: 8px; }
+        .agent-session-list { max-height: none; overflow: visible; }
+        .agent-session-entry { min-width: 0; }
+        .agent-session-menu-toggle { flex: 0 0 auto; }
+        .agent-session-menu-content { display: flex; min-width: 0; flex-direction: column; gap: 2px; margin: 4px 0 6px; padding: 5px; border: 1px solid var(--theme-secondary); border-radius: 5px; background: var(--theme-bg); box-shadow: 0 5px 16px rgba(0, 0, 0, .28); }
+        .agent-session-menu-content button, .agent-session-menu-content label { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 3px; background: transparent; color: var(--theme-fg); font: inherit; font-size: 12px; text-align: left; }
+        .agent-session-menu-content button:not(:disabled) { cursor: pointer; }
+        .agent-session-menu-content button:not(:disabled):hover, .agent-session-menu-content label:hover { background: var(--theme-bg-more-2); }
+        .agent-session-menu-content button:disabled { opacity: .55; }
+        .agent-session-menu-content input { margin: 0; }
+        .agent-target-card { flex: 0 0 auto; padding: 0 10px; border-top: 1px solid var(--theme-secondary); border-bottom: 0; }
+        .agent-target-summary { display: flex; min-height: 36px; align-items: center; gap: 8px; overflow: hidden; cursor: pointer; list-style-position: inside; }
+        .agent-target-state { flex: 0 0 auto; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-target-bound { color: color-mix(in srgb, #27804a 70%, var(--theme-fg)); }
+        .agent-target-invalid { color: color-mix(in srgb, #d04e48 70%, var(--theme-fg)); }
+        .agent-target-name { min-width: 0; overflow: hidden; color: var(--theme-fg-more-2); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-target-content { padding: 0 0 10px; }
+        .agent-thread-summary { padding-top: 2px; }
+        .agent-timeline { margin-top: 4px; }
+        .agent-work-details { margin: 6px 0 0; padding-top: 4px; border-top: 1px solid color-mix(in srgb, var(--theme-secondary) 75%, transparent); }
+        .agent-work-details > summary { min-height: 24px; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-work-body { margin-left: 2px; padding-left: 8px; }
+        .agent-markdown { color: var(--theme-fg); }
+        :host ::ng-deep .agent-markdown h1, :host ::ng-deep .agent-markdown h2, :host ::ng-deep .agent-markdown h3, :host ::ng-deep .agent-markdown h4 { color: color-mix(in srgb, #d29128 55%, var(--theme-fg)); }
+        :host ::ng-deep .agent-markdown strong { color: color-mix(in srgb, #d85895 55%, var(--theme-fg)); }
+        :host ::ng-deep .agent-markdown a { color: var(--theme-primary); }
+        :host ::ng-deep .agent-markdown :not(pre) > code { color: color-mix(in srgb, #319767 68%, var(--theme-fg)); }
+        :host ::ng-deep .agent-markdown .agent-code-block { overflow: hidden; margin: 9px 0; border: 1px solid var(--theme-secondary); border-radius: 6px; background: var(--theme-bg); }
+        :host ::ng-deep .agent-markdown .agent-code-header { display: flex; min-height: 30px; align-items: center; justify-content: space-between; padding: 0 8px; border-bottom: 1px solid var(--theme-secondary); color: var(--theme-fg-more-2); font-size: 10px; }
+        :host ::ng-deep .agent-markdown .agent-code-copy { padding: 3px 7px; border: 0; border-radius: 3px; background: transparent; color: var(--theme-fg-more-2); font-size: 10px; cursor: pointer; }
+        :host ::ng-deep .agent-markdown .agent-code-copy:hover, :host ::ng-deep .agent-markdown .agent-code-copy:focus-visible { background: var(--theme-bg-more-2); color: var(--theme-fg); }
+        :host ::ng-deep .agent-markdown .agent-code-block pre { max-height: 280px; overflow: auto; margin: 0; padding: 10px; border-radius: 0; background: transparent; white-space: pre; }
+        :host ::ng-deep .agent-markdown .agent-code-block code { color: var(--theme-fg); font-size: 12px; }
+        :host ::ng-deep .agent-markdown .agent-token-keyword { color: color-mix(in srgb, #8b78e6 62%, var(--theme-fg)); }
+        :host ::ng-deep .agent-markdown .agent-token-string { color: color-mix(in srgb, #319767 68%, var(--theme-fg)); }
+        :host ::ng-deep .agent-markdown .agent-token-comment { color: var(--theme-fg-more-2); font-style: italic; }
+        :host ::ng-deep .agent-markdown .agent-token-number, :host ::ng-deep .agent-markdown .agent-token-variable { color: color-mix(in srgb, #378dbe 68%, var(--theme-fg)); }
+        :host ::ng-deep .agent-markdown .agent-token-literal { color: color-mix(in srgb, #d85895 58%, var(--theme-fg)); }
     `],
 })
 export class AgentSidebarComponent extends BaseComponent {
@@ -325,8 +393,11 @@ export class AgentSidebarComponent extends BaseComponent {
     connectionMessage = ''
     copiedMessageId = ''
     copyFeedback = ''
+    private codeCopySequence = 0
     editingQuestion = false
     draftSaveState = ''
+    historyExpanded = false
+    openSessionActionsId: string|null = null
     sessionNavigationBusy = false
     startingTask = false
     selectedForDeletion = new Set<string>()
@@ -345,6 +416,9 @@ export class AgentSidebarComponent extends BaseComponent {
     private clockSubscription = new Subscription()
     private cachedThread: AgentCoordinatorState['thread'] = null
     private cachedTimelineItems: AgentTimelineItem[] = []
+    private readonly cachedActivityItemsByTurn = new Map<string, AgentTimelineItem[]>()
+    private readonly cachedTurnStartedAt = new Map<string, number>()
+    private readonly cachedTurnLatestEventAt = new Map<string, number>()
     private readonly sessionActionSummary = new WeakMap<StoredAgentSession, { unresolvedApproval: boolean, unresolvedAction: boolean }>()
     renameSessionId: string|null = null
     renameTitle = ''
@@ -396,7 +470,14 @@ export class AgentSidebarComponent extends BaseComponent {
             this.clockNow = Date.now()
         }))
         this.watchFocusedPane()
-        void this.coordinator.initialize()
+        void this.coordinator.initialize().then(async () => {
+            const selectedSessionIsSaved = this.agentState.sessions.some(session => session.id === this.agentState.selectedSessionId)
+            if (this.agentState.storageReady && selectedSessionIsSaved) {
+                await this.coordinator.createNewSession()
+            }
+        }).catch(error => {
+            this.connectionMessage = String(error)
+        })
     }
 
     ngOnDestroy (): void {
@@ -509,6 +590,25 @@ export class AgentSidebarComponent extends BaseComponent {
         if (thread !== this.cachedThread) {
             this.cachedThread = thread
             this.cachedTimelineItems = thread ? createAgentTimelineItems(thread.events) : []
+            this.cachedActivityItemsByTurn.clear()
+            this.cachedTurnStartedAt.clear()
+            this.cachedTurnLatestEventAt.clear()
+            for (const turn of thread?.turns ?? []) {
+                this.cachedTurnStartedAt.set(turn.id, turn.createdAt)
+                this.cachedTurnLatestEventAt.set(turn.id, turn.createdAt)
+            }
+            for (const event of thread?.events ?? []) {
+                this.cachedTurnLatestEventAt.set(event.turnId, Math.max(
+                    this.cachedTurnLatestEventAt.get(event.turnId) ?? event.timestamp,
+                    event.timestamp,
+                ))
+            }
+            for (const item of this.cachedTimelineItems) {
+                if (!item.turnId || ['user', 'assistant', 'status'].includes(item.kind)) { continue }
+                const items = this.cachedActivityItemsByTurn.get(item.turnId) ?? []
+                items.push(item)
+                this.cachedActivityItemsByTurn.set(item.turnId, items)
+            }
         }
         return this.cachedTimelineItems
     }
@@ -522,6 +622,7 @@ export class AgentSidebarComponent extends BaseComponent {
             const currentTurn = thread.turns[thread.turns.length - 1]
             items.push({
                 id: `${thread.id}:streaming:${currentTurn.id}`,
+                turnId: currentTurn.id,
                 timestamp: currentTurn.createdAt,
                 kind: 'assistant',
                 title: 'Agent',
@@ -532,8 +633,8 @@ export class AgentSidebarComponent extends BaseComponent {
         return items
     }
 
-    get activityItems (): AgentTimelineItem[] {
-        return this.timelineItems.filter(item => item.kind !== 'user' && item.kind !== 'assistant' && item.kind !== 'status')
+    activityItemsFor (turnId?: string): AgentTimelineItem[] {
+        return turnId ? this.cachedActivityItemsByTurn.get(turnId) ?? [] : []
     }
 
     get threadStatusLabel (): string {
@@ -557,56 +658,38 @@ export class AgentSidebarComponent extends BaseComponent {
         return 'Working'
     }
 
-    get activityEmptyMessage (): string {
-        if (this.agentState.busy) {
-            return this.agentState.streamingText
-                ? 'The response is streaming below.'
-                : 'Preparing a response…'
-        }
-        if (this.agentState.taskActive) {
-            return 'Waiting for the next step.'
-        }
-        return 'No terminal commands ran for this task.'
+    isActiveTurn (turnId?: string): boolean {
+        return !!turnId && !!this.agentState.taskActive
+            && this.agentState.thread?.turns.at(-1)?.id === turnId
+            && this.agentState.activeTaskSessionId === this.agentState.selectedSessionId
     }
 
-    get workedDuration (): string {
-        const thread = this.agentState.thread
-        if (!thread) {
-            return '0 sec'
-        }
-        const end = this.agentState.taskActive ? this.clockNow : thread.updatedAt
-        const totalSeconds = Math.floor(Math.max(0, end - thread.createdAt) / 1000)
-        if (totalSeconds < 60) {
-            return `${totalSeconds} sec`
-        }
+    workedDurationFor (item: AgentTimelineItem): string {
+        const turnId = item.turnId
+        const startedAt = turnId ? this.cachedTurnStartedAt.get(turnId) : undefined
+        if (startedAt === undefined) { return '0 sec' }
+        const latestEventAt = turnId ? this.cachedTurnLatestEventAt.get(turnId) ?? item.timestamp : item.timestamp
+        const end = this.isActiveTurn(turnId) ? this.clockNow : Math.max(item.timestamp, latestEventAt)
+        const totalSeconds = Math.floor(Math.max(0, end - startedAt) / 1000)
+        if (totalSeconds < 60) { return `${totalSeconds} sec` }
         const minutes = Math.floor(totalSeconds / 60)
         const seconds = totalSeconds % 60
-        if (minutes < 60) {
-            return `${minutes} min ${seconds} sec`
-        }
+        if (minutes < 60) { return `${minutes} min ${seconds} sec` }
         return `${Math.floor(minutes / 60)} hr ${minutes % 60} min`
     }
 
-    get workSummary (): string {
-        const thread = this.agentState.thread
-        if (!thread) {
-            return ''
-        }
-        const commandCount = thread.events.filter(event => event.type === 'commandSent').length
-        const commandSummary = `${commandCount} command${commandCount === 1 ? '' : 's'} run`
-        const fileCount = this.reportedFiles.length
-        const fileSummary = fileCount
-            ? `${fileCount} file${fileCount === 1 ? '' : 's'} reported`
-            : commandCount && !this.agentState.taskActive ? 'file changes not verified' : ''
-        return [fileSummary, commandSummary].filter(Boolean).join(' · ')
+    workSummaryFor (item: AgentTimelineItem): string {
+        const activities = this.activityItemsFor(item.turnId)
+        const commandCount = activities.filter(activity => activity.title === 'Command sent to terminal').length
+        const files = this.reportedFilesFor(item.text)
+        const summaries = files.length ? [`${files.length} file${files.length === 1 ? '' : 's'} reported`] : []
+        if (commandCount) { summaries.push(`${commandCount} command${commandCount === 1 ? '' : 's'} run`) }
+        return summaries.join(' · ') || 'Reply activity'
     }
 
-    get reportedFiles (): string[] {
-        const finalReply = [...(this.agentState.thread?.events ?? [])].reverse().find(event => event.type === 'assistantMessage')
-        if (!finalReply || finalReply.type !== 'assistantMessage') {
-            return []
-        }
-        const lines = finalReply.text.split(/\r?\n/)
+    reportedFilesFor (text?: string): string[] {
+        if (!text) { return [] }
+        const lines = text.split(/\r?\n/)
         const headingIndex = lines.findIndex(line => /^(files changed|changed files|modified files|改动文件|修改文件)$/i.exec(line.trim().replace(/^[#*_\s]+|[#*_\s:]+$/g, '')) !== null)
         if (headingIndex < 0) {
             return []
@@ -626,6 +709,11 @@ export class AgentSidebarComponent extends BaseComponent {
             files.push(entry.replace(/`/g, ''))
         }
         return [...new Set(files)]
+    }
+
+    activityEmptyMessageFor (item: AgentTimelineItem): string {
+        if (item.streaming && !item.text.trim()) { return 'Preparing a response…' }
+        return 'No terminal commands ran for this reply.'
     }
 
     async copyMessage (id: string, text: string|undefined): Promise<void> {
@@ -651,6 +739,16 @@ export class AgentSidebarComponent extends BaseComponent {
         } catch {
             this.copyFeedback = 'Could not copy the message. Check clipboard access.'
         }
+    }
+
+    onMarkdownClick (event: MouseEvent): void {
+        if (!(event.target instanceof Element)) { return }
+        const button = event.target.closest<HTMLButtonElement>('[data-agent-copy-code]')
+        if (!button) { return }
+        const code = button.closest('.agent-code-block')?.querySelector('pre code')?.textContent
+        if (code === undefined || code === null) { return }
+        event.preventDefault()
+        void this.copyMessage(`code-block-${++this.codeCopySequence}`, code)
     }
 
     isolateAgentPaste (event: KeyboardEvent): void {
@@ -935,6 +1033,8 @@ export class AgentSidebarComponent extends BaseComponent {
             await this.flushDraft(sourceSessionId, sourceDraft)
             if (this.agentState.selectedSessionId !== sourceSessionId) { return }
             await this.coordinator.createNewSession()
+            this.historyExpanded = false
+            this.openSessionActionsId = null
             this.prompt = ''
             this.draftSaveState = ''
         } catch (error) {
@@ -957,6 +1057,10 @@ export class AgentSidebarComponent extends BaseComponent {
             await this.flushDraft(sourceSessionId, sourceDraft)
             if (this.agentState.selectedSessionId !== sourceSessionId) { return }
             await this.coordinator.selectSession(sessionId)
+            if (this.agentState.selectedSessionId === sessionId) {
+                this.historyExpanded = false
+                this.openSessionActionsId = null
+            }
             if (this.agentState.selectedSessionId === sessionId && !this.activeTaskElsewhere) {
                 this.hostLabel = this.agentState.sessions.find(session => session.id === sessionId)?.thread?.targetLabel ?? ''
             }
@@ -965,6 +1069,15 @@ export class AgentSidebarComponent extends BaseComponent {
         } finally {
             this.sessionNavigationBusy = false
         }
+    }
+
+    toggleSessionHistory (): void {
+        if (this.historyExpanded) { this.openSessionActionsId = null }
+        this.historyExpanded = !this.historyExpanded
+    }
+
+    toggleSessionActions (sessionId: string): void {
+        this.openSessionActionsId = this.openSessionActionsId === sessionId ? null : sessionId
     }
 
     openActiveTask (): void {
@@ -1044,6 +1157,7 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     beginSessionRename (session: StoredAgentSession): void {
+        this.openSessionActionsId = null
         this.renameSessionId = session.id
         this.renameTitle = session.title
         this.renameError = null
@@ -1084,6 +1198,7 @@ export class AgentSidebarComponent extends BaseComponent {
 
     async confirmDeleteSession (session: StoredAgentSession): Promise<void> {
         if (!this.isSessionDeletable(session)) { return }
+        this.openSessionActionsId = null
         if (session.id === this.agentState.selectedSessionId) {
             await this.flushDraft()
         }
