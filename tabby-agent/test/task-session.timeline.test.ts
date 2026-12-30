@@ -22,7 +22,7 @@ test('projects thread messages and lifecycle changes in event order', () => {
     ])
 
     assert.deepEqual(items.map(item => item.id), ['start', 'user', 'assistant', 'status'])
-    assert.equal(items[0].title, 'Task started')
+    assert.equal(items[0].title, '任务已开始')
     assert.equal(items[1].kind, 'user')
     assert.equal(items[2].text, 'I will check the host.')
     assert.equal(items[3].title, 'Status: waitingApproval')
@@ -48,7 +48,7 @@ test('shows proposed and sent commands with bounded terminal observations', () =
         }),
     ])
 
-    assert.equal(items[0].title, 'Command proposed for app server')
+    assert.equal(items[0].title, '向 app server 提议命令')
     assert.equal(items[0].command, 'hostname')
     assert.equal(items[1].title, 'Command sent to terminal')
     assert.equal(items[2].title, 'Terminal result: unknown')
@@ -61,7 +61,7 @@ test('keeps review decisions and errors visible as separate timeline events', ()
         createEvent('error', { type: 'error', message: 'Model request failed' }),
     ])
 
-    assert.equal(items[0].title, 'Review resolved; continuing')
+    assert.equal(items[0].title, '复核完成，继续任务')
     assert.equal(items[1].kind, 'error')
     assert.equal(items[1].text, 'Model request failed')
 })
