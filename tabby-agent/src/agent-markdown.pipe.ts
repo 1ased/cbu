@@ -35,7 +35,7 @@ export class AgentMarkdownPipe implements PipeTransform {
     constructor () {
         this.renderer.html = html => this.escapeHtml(html)
         this.renderer.code = (code, info) => {
-            const rawLanguage = info?.trim().split(/\s+/, 1)[0]?.toLowerCase() ?? ''
+            const rawLanguage = info.trim().split(/\s+/, 1)[0].toLowerCase()
             const language = LANGUAGE_ALIASES[rawLanguage] ?? rawLanguage
             const safeLanguage = /^[a-z0-9_+#.-]+$/.test(language) ? language : ''
             const label = safeLanguage || 'Code'
