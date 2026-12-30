@@ -124,7 +124,7 @@ const AGENT_API_KEY_SECRET_ID = 'openai-compatible'
                                     </div>
                                 </div>
                                 <div class="agent-message-text" *ngIf="item.kind === 'user' && item.text">{{ item.text }}</div>
-                                <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown" (click)="onMarkdownClick($event)"></div>
+                                <div class="agent-markdown" *ngIf="item.kind === 'assistant'" [innerHTML]="item.text | agentMarkdown" (click)="onMarkdownClick($event)"></div>
                                 <details class="agent-work-details" *ngIf="item.kind === 'assistant'" [open]="item.streaming || isActiveTurn(item.turnId)">
                                     <summary>
                                         <span>Worked for {{ workedDurationFor(item) }}</span>
