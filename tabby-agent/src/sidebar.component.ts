@@ -963,7 +963,7 @@ export class AgentSidebarComponent extends BaseComponent {
             y: Math.min(event.clientY, window.innerHeight - 100),
             source: 'transcript',
             selection: selection.slice(0, 4000),
-            label: (event.target as Element).closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) || 'Conversation selection',
+            label: (event.target as Element).closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) ?? 'Conversation selection',
         }
     }
 
@@ -1538,7 +1538,7 @@ export class AgentSidebarComponent extends BaseComponent {
         if (this.selectedConnectionId !== snapshot.connectionProfileId
             || this.model.trim() !== snapshot.model
             || currentProfile?.endpoint.trim() !== snapshot.endpoint
-            || currentProfile?.allowInsecureHttp !== snapshot.allowInsecureHttp) {
+            || currentProfile.allowInsecureHttp !== snapshot.allowInsecureHttp) {
             throw new Error('The model selection changed while loading its API key. Review the connection and send again.')
         }
         this.apiKey = apiKey
