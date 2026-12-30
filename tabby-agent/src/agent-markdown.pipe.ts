@@ -1,7 +1,7 @@
 import { Pipe, PipeTransform } from '@angular/core'
 import { marked, Renderer } from 'marked'
 
-const LANGUAGE_ALIASES: Record<string, string> = {
+const LANGUAGE_ALIASES: Record<string, string|undefined> = {
     js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
     ts: 'typescript', tsx: 'typescript',
     py: 'python',
