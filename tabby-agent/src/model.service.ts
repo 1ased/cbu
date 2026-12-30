@@ -59,10 +59,10 @@ export class AgentModelService {
         tools: AgentToolDefinition[],
     ): Promise<AgentModelResponse> {
         if (!settings.endpoint.trim() || !settings.model.trim() || !settings.apiKey.trim()) {
-            throw new Error('Configure the model endpoint, model name, and API key first')
+            throw new Error('请先配置模型服务地址、模型名称和 API 密钥。')
         }
         if (!isAgentEndpointAllowed(settings.endpoint, settings.allowInsecureHttp)) {
-            throw new Error('Use HTTPS for remote model endpoints, or explicitly allow insecure HTTP in Agent settings.')
+            throw new Error('远程模型地址请使用 HTTPS，或在智能体连接设置中明确允许不安全的 HTTP。')
         }
 
         const response = await fetch(this.completionsURL(settings.endpoint), {
@@ -91,9 +91,9 @@ export class AgentModelService {
             signal,
         }).catch(() => {
             if (signal.aborted) {
-                throw new Error('Model request stopped')
+                throw new Error('模型请求已停止。')
             }
-            throw new Error('Could not connect to the model endpoint')
+            throw new Error('无法连接到模型服务，请检查地址、网络和连接设置。')
         })
 
         if (!response.ok) {
@@ -102,7 +102,7 @@ export class AgentModelService {
                 .split(settings.apiKey).join('[REDACTED]')
                 .replace(/\s+/g, ' ')
                 .slice(0, 600)
-            throw new Error(`Model endpoint returned HTTP ${response.status}${message ? `: ${message}` : ''}`)
+            throw new Error(`模型服务返回 HTTP ${response.status}${message ? `：${message}` : ''}`)
         }
 
         const contentType = response.headers.get('content-type') ?? ''
@@ -120,15 +120,15 @@ export class AgentModelService {
 
     private async readJSONResponse (response: Response, onText: (text: string) => void): Promise<{ content: string, toolCalls: ToolCallBuffer[] }> {
         const body = await response.json().catch(() => {
-            throw new Error('Model endpoint returned an invalid response')
+            throw new Error('模型服务返回了无效响应，请检查接口地址和响应格式。')
         })
         const message = body.choices?.[0]?.message
         if (!message || message.role !== 'assistant') {
-            throw new Error('Model endpoint did not return an assistant message')
+            throw new Error('模型服务没有返回助手消息，请检查所选模型是否受支持。')
         }
         const content = this.extractText(message.content)
         if (content.length > MAX_MODEL_RESPONSE_CHARACTERS) {
-            throw new Error('Model response exceeded the size limit')
+            throw new Error('模型回复超过大小限制。')
         }
         if (content) {
             onText(content)
@@ -141,11 +141,11 @@ export class AgentModelService {
 
     private parseToolCalls (value: unknown): ToolCallBuffer[] {
         if (!Array.isArray(value)) {
-            throw new Error('Model endpoint returned invalid tool calls')
+            throw new Error('模型服务返回了无效的工具调用。')
         }
         return value.map(call => {
             if (!call || typeof call !== 'object') {
-                throw new Error('Model endpoint returned an invalid tool call')
+                throw new Error('模型服务返回了无效的工具调用。')
             }
             const candidate = call as Partial<ToolCallBuffer>
             if (typeof candidate.id !== 'string'
@@ -153,7 +153,7 @@ export class AgentModelService {
                 || !candidate.function
                 || typeof candidate.function.name !== 'string'
                 || typeof candidate.function.arguments !== 'string') {
-                throw new Error('Model endpoint returned an invalid tool call')
+                throw new Error('模型服务返回了无效的工具调用。')
             }
             return {
                 id: candidate.id,
@@ -172,7 +172,7 @@ export class AgentModelService {
         signal: AbortSignal,
     ): Promise<{ content: string, toolCalls: ToolCallBuffer[] }> {
         if (!response.body) {
-            throw new Error('Model endpoint returned an empty stream')
+            throw new Error('模型服务返回了空数据流。')
         }
 
         const reader = response.body.getReader()
@@ -194,13 +194,13 @@ export class AgentModelService {
                 try {
                     return JSON.parse(data)
                 } catch (_error) {
-                    throw new Error('Model endpoint returned an invalid stream chunk')
+                    throw new Error('模型服务返回了无效的数据块。')
                 }
             })()
             const delta = payload.choices?.[0]?.delta
             if (!delta) {
                 if (payload.error) {
-                    throw new Error('Model endpoint reported a streaming error')
+                    throw new Error('模型服务在生成回复时返回错误。')
                 }
                 return false
             }
@@ -209,7 +209,7 @@ export class AgentModelService {
             if (text) {
                 content += text
                 if (content.length > MAX_MODEL_RESPONSE_CHARACTERS) {
-                    throw new Error('Model response exceeded the size limit')
+                    throw new Error('模型回复超过大小限制。')
                 }
                 onText(text)
             }
@@ -225,7 +225,7 @@ export class AgentModelService {
                 call.function.name += partial.function?.name ?? ''
                 call.function.arguments += partial.function?.arguments ?? ''
                 if (call.function.arguments.length > MAX_TOOL_ARGUMENT_CHARACTERS) {
-                    throw new Error('Model tool arguments exceeded the size limit')
+                    throw new Error('模型工具参数超过大小限制。')
                 }
             }
             return false
@@ -252,7 +252,7 @@ export class AgentModelService {
         }
 
         if (signal.aborted) {
-            throw new Error('Model request stopped')
+            throw new Error('模型请求已停止。')
         }
         if (buffer.trim()) {
             processLine(buffer.trim())

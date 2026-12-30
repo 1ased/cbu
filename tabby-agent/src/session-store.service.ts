@@ -64,17 +64,17 @@ export class AgentSessionStoreService {
                 let committedSizes: Map<string, number>|null = null
                 transaction.oncomplete = () => {
                     if (!result || !committedSizes) {
-                        reject(new Error('Agent session storage write completed without a result.'))
+                        reject(new Error('会话数据写入完成，但没有返回结果。'))
                         return
                     }
                     this.knownSessionBytes.clear()
                     for (const [id, size] of committedSizes) { this.knownSessionBytes.set(id, size) }
                     resolve(result)
                 }
-                transaction.onabort = () => reject(failure ?? new Error('Agent session storage transaction failed. Existing data was preserved.'))
+                transaction.onabort = () => reject(failure ?? new Error('会话存储事务失败，已有数据已保留。'))
                 transaction.onerror = () => undefined
                 allRequest.onerror = () => {
-                    failure = new Error('Agent session storage read/write failed. Existing data was preserved.')
+                    failure = new Error('会话存储读写失败，已有数据已保留。')
                 }
                 allRequest.onsuccess = () => {
                     try {
@@ -82,10 +82,10 @@ export class AgentSessionStoreService {
                         const existing = all.find(record => record.id === session.id) ?? null
                         const count = all.length + (existing ? 0 : 1)
                         if (count > MAX_SESSIONS) {
-                            throw new Error('Agent storage holds 50 sessions. Delete an eligible session before creating another.')
+                            throw new Error('会话存储最多保留 50 个会话。请先删除可清理的会话。')
                         }
                         if (safeSession.thread && safeSession.thread.events.length > MAX_EVENTS_PER_SESSION) {
-                            throw new Error('This session reached the 2,000 event limit. Delete an eligible session to free storage.')
+                            throw new Error('此会话已达到 2,000 条事件上限。请删除可清理的会话以释放空间。')
                         }
                         committedSizes = new Map(all.map(record => [record.id, this.payloadBytes(record)]))
                         const totalBytes = [...committedSizes.values()].reduce((total, size) => total + size, 0)
@@ -94,7 +94,7 @@ export class AgentSessionStoreService {
                             .filter(([id]) => id !== session.id)
                             .reduce((total, [, reserved]) => total + reserved, 0)
                         if (updatedBytes + reservedForOtherSessions > MAX_TOTAL_BYTES) {
-                            throw new Error('Agent storage is full. Delete an eligible session to continue; existing history was preserved.')
+                            throw new Error('会话存储空间已满。请删除可清理的会话后继续；已有历史记录已保留。')
                         }
                         committedSizes.set(safeSession.id, bytes)
                         result = this.makeUsage(count, updatedBytes)
@@ -123,7 +123,7 @@ export class AgentSessionStoreService {
                 let result: AgentSessionUsage|null = null
                 transaction.oncomplete = () => {
                     if (!result) {
-                        reject(new Error('Agent session deletion completed without a result.'))
+                        reject(new Error('会话删除操作完成，但没有返回结果。'))
                         return
                     }
                     this.knownSessionBytes.delete(id)
@@ -133,7 +133,7 @@ export class AgentSessionStoreService {
                     ready++
                     if (ready !== 3) { return }
                     if (existing?.thread && !this.canDelete(existing.thread)) {
-                        failure = new Error('This session has an active task or unresolved approval/review and cannot be deleted.')
+                        failure = new Error('此会话有正在运行的任务或尚未处理的审批/复核，不能删除。')
                         transaction.abort()
                         return
                     }
@@ -148,7 +148,7 @@ export class AgentSessionStoreService {
                     sessions.delete(id)
                     if (lastViewed?.value === id) { meta.delete('lastViewedSessionId') }
                 }
-                transaction.onabort = () => reject(failure ?? new Error('Agent session storage transaction failed. Existing data was preserved.'))
+                transaction.onabort = () => reject(failure ?? new Error('会话存储事务失败，已有数据已保留。'))
                 transaction.onerror = () => undefined
                 const sessionRequest = sessions.get(id)
                 const lastViewedRequest = meta.get('lastViewedSessionId')
@@ -165,9 +165,9 @@ export class AgentSessionStoreService {
                     sessionCount = countRequest.result
                     finishRead()
                 }
-                sessionRequest.onerror = () => { failure = new Error('Agent session storage read/write failed. Existing data was preserved.') }
-                lastViewedRequest.onerror = () => { failure = new Error('Agent session storage read/write failed. Existing data was preserved.') }
-                countRequest.onerror = () => { failure = new Error('Agent session storage read/write failed. Existing data was preserved.') }
+                sessionRequest.onerror = () => { failure = new Error('会话存储读写失败，已有数据已保留。') }
+                lastViewedRequest.onerror = () => { failure = new Error('会话存储读写失败，已有数据已保留。') }
+                countRequest.onerror = () => { failure = new Error('会话存储读写失败，已有数据已保留。') }
             })
         })
     }
@@ -204,7 +204,7 @@ export class AgentSessionStoreService {
         currentEventCount?: number,
     ): Promise<void> {
         if (!Number.isFinite(additionalBytes) || additionalBytes < 0) {
-            throw new Error('Agent storage reservation must be a non-negative byte count.')
+            throw new Error('会话存储预留空间不能为负数。')
         }
         const db = await this.openDatabase()
         const sessions = await this.readAll(db)
@@ -214,13 +214,13 @@ export class AgentSessionStoreService {
             .reduce((total, [, reserved]) => total + reserved, 0)
         const ownReservation = Math.max(sessionId ? this.reservations.get(sessionId) ?? 0 : 0, additionalBytes)
         if (current.bytes + reservedForOtherSessions + ownReservation > MAX_TOTAL_BYTES) {
-            throw new Error('Not enough Agent storage is available for this turn. Delete an eligible session before continuing; existing history was preserved.')
+            throw new Error('会话存储空间不足以保存本轮内容。请先删除可清理的会话；已有历史记录已保留。')
         }
         if (sessionId) {
             const session = sessions.find(record => record.id === sessionId)
             const eventCount = Math.max(session?.thread?.events.length ?? 0, currentEventCount ?? 0)
             if (eventCount + additionalEvents > MAX_EVENTS_PER_SESSION) {
-                throw new Error('Not enough event capacity remains in this session for another turn. Delete an eligible session to free total storage or end this task.')
+                throw new Error('此会话剩余事件容量不足以继续。请删除可清理的会话以释放空间，或结束当前任务。')
             }
         }
         if (sessionId) {
@@ -236,7 +236,7 @@ export class AgentSessionStoreService {
         if (!this.database) {
             this.database = new Promise<IDBDatabase>((resolve, reject) => {
                 if (typeof indexedDB === 'undefined') {
-                    reject(new Error('Persistent Agent sessions are unavailable in this application environment.'))
+                    reject(new Error('当前应用环境不支持持久化智能体会话。'))
                     return
                 }
                 const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION)
@@ -250,8 +250,8 @@ export class AgentSessionStoreService {
                     }
                 }
                 request.onsuccess = () => resolve(request.result)
-                request.onerror = () => reject(new Error('Could not open Agent session storage. Existing data was not changed.'))
-                request.onblocked = () => reject(new Error('Agent session storage upgrade is blocked by another open Tabby window.'))
+                request.onerror = () => reject(new Error('无法打开智能体会话存储；现有数据未更改。'))
+                request.onblocked = () => reject(new Error('智能体会话存储升级被另一个已打开的 Tabby 窗口阻塞。'))
             }).catch(error => {
                 this.database = null
                 throw error
@@ -385,15 +385,15 @@ export class AgentSessionStoreService {
     private request<T> (request: IDBRequest<T>): Promise<T> {
         return new Promise((resolve, reject) => {
             request.onsuccess = () => resolve(request.result)
-            request.onerror = () => reject(new Error('Agent session storage read/write failed. Existing data was preserved.'))
+            request.onerror = () => reject(new Error('会话存储读写失败，已有数据已保留。'))
         })
     }
 
     private transactionDone (transaction: IDBTransaction): Promise<void> {
         return new Promise((resolve, reject) => {
             transaction.oncomplete = () => resolve()
-            transaction.onabort = () => reject(new Error('Agent session storage transaction failed. Existing data was preserved.'))
-            transaction.onerror = () => reject(new Error('Agent session storage transaction failed. Existing data was preserved.'))
+            transaction.onabort = () => reject(new Error('会话存储事务失败，已有数据已保留。'))
+            transaction.onerror = () => reject(new Error('会话存储事务失败，已有数据已保留。'))
         })
     }
 }

@@ -1,4 +1,4 @@
-import { Component, ElementRef, ViewChild } from '@angular/core'
+import { Component, ElementRef, HostListener, ViewChild } from '@angular/core'
 import { interval, Subscription } from 'rxjs'
 import { AppService, BaseComponent, BaseTabComponent, PlatformService, SplitTabComponent } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
@@ -24,53 +24,53 @@ import {
                 <div class="agent-session-toolbar">
                     <button class="agent-history-toggle" type="button" (click)="toggleSessionHistory()" [attr.aria-expanded]="historyExpanded" aria-controls="agent-session-history-list">
                         <span class="fas fa-history" aria-hidden="true"></span>
-                        <span>History</span>
+                        <span>历史记录</span>
                         <span class="agent-history-count">{{ agentState.sessions.length }}</span>
                         <span class="fas" [class.fa-chevron-down]="!historyExpanded" [class.fa-chevron-up]="historyExpanded" aria-hidden="true"></span>
                     </button>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="newSession()" [disabled]="!agentState.storageReady || sessionNavigationBusy || startingTask">New chat</button>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="newSession()" [disabled]="!agentState.storageReady || sessionNavigationBusy || startingTask">新建会话</button>
                 </div>
                 <div class="agent-active-task-banner agent-muted" *ngIf="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== agentState.selectedSessionId">
                     <span>{{ activeTaskSessionTitle }} · {{ activeTaskStatus }}</span>
-                    <button class="btn btn-sm btn-link" type="button" (click)="openActiveTask()">Open</button>
-                    <button class="btn btn-sm btn-link" type="button" (click)="stopTask()" [disabled]="!canStopActiveTask">Stop</button>
+                    <button class="btn btn-sm btn-link" type="button" (click)="openActiveTask()">打开</button>
+                    <button class="btn btn-sm btn-link" type="button" (click)="stopTask()" [disabled]="!canStopActiveTask">停止</button>
                 </div>
                 <div id="agent-session-history-list" class="agent-history-content" *ngIf="historyExpanded">
                     <div class="agent-storage-warning" role="status" *ngIf="agentState.unboundReviewCount">
-                        {{ agentState.unboundReviewCount }} terminal review{{ agentState.unboundReviewCount === 1 ? '' : 's' }} from the previous run must be rebound before Agent commands can be sent. Open each session marked Review required and bind its original terminal; other PTYs unlock after their identity is established.
+                        有 {{ agentState.unboundReviewCount }} 个历史会话仍有待复核的终端操作。请打开标记为“等待复核”的会话，并重新绑定原终端；确认目标后，其他终端才可继续使用。
                     </div>
                     <div class="agent-session-list" *ngIf="agentState.sessions.length; else noSessions">
                         <div class="agent-session-entry" *ngFor="let session of agentState.sessions">
                             <div class="agent-session-row">
                                 <div class="agent-session-title-editor" *ngIf="renameSessionId === session.id">
-                                    <input #renameSessionInput class="form-control form-control-sm" type="text" [(ngModel)]="renameTitle" maxlength="80" [attr.aria-label]="'Rename ' + session.title" (keydown.enter)="$event.preventDefault(); saveSessionRename(session)" (keydown.escape)="cancelSessionRename()">
-                                    <button class="btn btn-sm btn-primary" type="button" (click)="saveSessionRename(session)" [disabled]="!renameTitle.trim() || renameSaving">Save</button>
-                                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="cancelSessionRename()" [disabled]="renameSaving">Cancel</button>
+                                    <input #renameSessionInput class="form-control form-control-sm" type="text" [(ngModel)]="renameTitle" maxlength="80" [attr.aria-label]="'重命名会话：' + session.title" (keydown.enter)="$event.preventDefault(); saveSessionRename(session)" (keydown.escape)="cancelSessionRename()">
+                                    <button class="btn btn-sm btn-primary" type="button" (click)="saveSessionRename(session)" [disabled]="!renameTitle.trim() || renameSaving">保存</button>
+                                    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="cancelSessionRename()" [disabled]="renameSaving">取消</button>
                                     <small class="agent-storage-error" *ngIf="renameError" role="alert">{{ renameError }}</small>
                                 </div>
                                 <button class="agent-session-open" *ngIf="renameSessionId !== session.id" type="button" (click)="switchSession(session.id)" [disabled]="sessionNavigationBusy || startingTask" [class.agent-session-selected]="session.id === agentState.selectedSessionId" [title]="session.title">
                                     <strong>{{ session.title }}</strong>
                                     <small>{{ storedSessionStatus(session) }}</small>
                                 </button>
-                                <button class="agent-copy-button agent-session-menu-toggle" *ngIf="renameSessionId !== session.id" type="button" (click)="toggleSessionActions(session.id)" [attr.aria-expanded]="openSessionActionsId === session.id" [attr.aria-controls]="'agent-session-actions-' + session.id" [attr.aria-label]="'Actions for ' + session.title" title="Session actions"><span class="fas fa-ellipsis-h" aria-hidden="true"></span></button>
+                                <button class="agent-copy-button agent-session-menu-toggle" *ngIf="renameSessionId !== session.id" type="button" (click)="toggleSessionActions(session.id)" [attr.aria-expanded]="openSessionActionsId === session.id" [attr.aria-controls]="'agent-session-actions-' + session.id" [attr.aria-label]="'会话操作：' + session.title" title="会话操作"><span class="fas fa-ellipsis-h" aria-hidden="true"></span></button>
                             </div>
                             <div class="agent-session-menu-content" *ngIf="openSessionActionsId === session.id" [id]="'agent-session-actions-' + session.id">
-                                <button type="button" (click)="beginSessionRename(session)"><span class="fas fa-edit" aria-hidden="true"></span> Rename</button>
-                                <button type="button" (click)="confirmDeleteSession(session)" [disabled]="!isSessionDeletable(session)" [title]="isSessionDeletable(session) ? 'Delete session' : sessionDeleteReason(session)"><span class="fas fa-trash" aria-hidden="true"></span> Delete</button>
-                                <label><input type="checkbox" [checked]="selectedForDeletion.has(session.id)" [disabled]="!isSessionDeletable(session)" (change)="toggleSessionDeletion(session.id, $event)"> Select for cleanup</label>
+                                <button type="button" (click)="beginSessionRename(session)"><span class="fas fa-edit" aria-hidden="true"></span> 重命名</button>
+                                <button type="button" (click)="confirmDeleteSession(session)" [disabled]="!isSessionDeletable(session)" [title]="isSessionDeletable(session) ? '删除会话' : sessionDeleteReason(session)"><span class="fas fa-trash" aria-hidden="true"></span> 删除</button>
+                                <label><input type="checkbox" [checked]="selectedForDeletion.has(session.id)" [disabled]="!isSessionDeletable(session)" (change)="toggleSessionDeletion(session.id, $event)"> 选择以清理</label>
                             </div>
                         </div>
                     </div>
-                    <ng-template #noSessions><div class="agent-muted agent-history-empty">No saved conversations yet.</div></ng-template>
-                    <div class="agent-storage-usage agent-muted">Agent storage: {{ storageUsageLabel }} · {{ agentState.storageUsage.sessions }}/50 sessions</div>
-                    <div class="agent-storage-warning" *ngIf="agentState.storageUsage.warning">Agent history is using {{ storageUsageLabel }}. Delete eligible sessions to make room; history is never removed automatically.</div>
+                    <ng-template #noSessions><div class="agent-muted agent-history-empty">还没有已保存的会话。</div></ng-template>
+                    <div class="agent-storage-usage agent-muted">会话存储：{{ storageUsageLabel }} · {{ agentState.storageUsage.sessions }}/50 个会话</div>
+                    <div class="agent-storage-warning" *ngIf="agentState.storageUsage.warning">会话历史已占用 {{ storageUsageLabel }}。请删除不再需要的会话以腾出空间；历史记录不会自动清理。</div>
                     <div class="agent-storage-error" role="alert" *ngIf="agentState.storageError">
                         {{ agentState.storageError }}
-                        <button class="btn btn-sm btn-outline-secondary mt-1" type="button" (click)="retryStorage()">Retry storage</button>
+                        <button class="btn btn-sm btn-outline-secondary mt-1" type="button" (click)="retryStorage()">重试</button>
                     </div>
                     <div class="agent-session-bulk" *ngIf="selectedForDeletion.size">
-                        <span>{{ selectedForDeletion.size }} selected</span>
-                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="confirmDeleteSelected()">Delete selected</button>
+                        <span>已选 {{ selectedForDeletion.size }} 项</span>
+                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="confirmDeleteSelected()">删除所选</button>
                     </div>
                 </div>
             </section>
@@ -81,32 +81,32 @@ import {
                             <strong>{{ thread.title }}</strong>
                             <span class="agent-thread-status">{{ threadStatusLabel }}</span>
                         </div>
-                        <div class="agent-muted" *ngIf="thread.targetLabel">Bound to {{ thread.targetLabel }}</div>
-                        <div class="agent-muted" *ngIf="agentState.pendingReview && !agentState.reviewTargetBound">Bind the terminal that received this command before resolving the review.</div>
-                        <button class="btn btn-sm btn-outline-secondary mt-2" *ngIf="thread.status === 'pausedRestart' && !agentState.pendingReview" type="button" (click)="continuePausedTask()" [disabled]="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== thread.id">Continue task</button>
+                        <div class="agent-muted" *ngIf="thread.targetLabel">绑定终端：{{ thread.targetLabel }}</div>
+                        <div class="agent-muted" *ngIf="agentState.pendingReview && !agentState.reviewTargetBound">请先重新绑定执行过此命令的终端，再处理复核。</div>
+                        <button class="btn btn-sm btn-outline-secondary mt-2" *ngIf="thread.status === 'pausedRestart' && !agentState.pendingReview" type="button" (click)="continuePausedTask()" [disabled]="agentState.activeTaskSessionId && agentState.activeTaskSessionId !== thread.id">继续任务</button>
                     </div>
                     <div class="agent-timeline agent-conversation">
                         <ng-container *ngFor="let item of conversationItems; trackBy: trackTimelineItem">
-                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'" [class.agent-message-streaming]="item.streaming" [attr.aria-label]="item.kind === 'user' ? 'User message' : 'Agent response'">
+                            <article class="agent-timeline-item" [ngClass]="item.kind === 'user' ? 'agent-timeline-user' : 'agent-timeline-assistant'" [class.agent-message-streaming]="item.streaming" [attr.aria-label]="item.kind === 'user' ? '用户消息' : '智能体回复'">
                                 <div class="agent-timeline-heading" *ngIf="!item.thinking">
                                     <div class="agent-message-actions">
                                         <time *ngIf="!item.streaming">{{ item.timestamp | date: 'shortTime' }}</time>
-                                        <span class="agent-streaming-label" *ngIf="item.streaming && !item.thinking">Responding</span>
+                                        <span class="agent-streaming-label" *ngIf="item.streaming && !item.thinking">正在回复</span>
                                         <ng-container *ngIf="item.kind === 'user'">
-                                            <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied question' : 'Copy question'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy question'">
+                                            <button class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? '已复制问题' : '复制问题'" [title]="copiedMessageId === item.id ? '已复制' : '复制问题'">
                                                 <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
                                             </button>
-                                            <button class="agent-copy-button" *ngIf="isLatestQuestion(item)" type="button" (click)="editQuestion(item)" [disabled]="!canEditQuestion(item)" aria-label="Edit latest question" [title]="questionEditReason(item)">
+                                            <button class="agent-copy-button" *ngIf="isLatestQuestion(item)" type="button" (click)="editQuestion(item)" [disabled]="!canEditQuestion(item)" aria-label="编辑最新问题" [title]="questionEditReason(item)">
                                                 <span class="fas fa-edit"></span>
                                             </button>
                                         </ng-container>
-                                        <button *ngIf="item.kind === 'assistant' && item.text" class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? 'Copied reply' : 'Copy reply'" [title]="copiedMessageId === item.id ? 'Copied' : 'Copy reply'">
+                                        <button *ngIf="item.kind === 'assistant' && item.text" class="agent-copy-button" type="button" (click)="copyMessage(item.id, item.text)" [attr.aria-label]="copiedMessageId === item.id ? '已复制回复' : '复制回复'" [title]="copiedMessageId === item.id ? '已复制' : '复制回复'">
                                             <span class="fas" [class.fa-check]="copiedMessageId === item.id" [class.fa-copy]="copiedMessageId !== item.id"></span>
                                         </button>
                                     </div>
                                 </div>
                                 <div class="agent-thinking-indicator" *ngIf="item.thinking" role="status" aria-live="polite">
-                                    <span>Thinking</span>
+                                    <span>思考中</span>
                                     <span class="agent-thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span>
                                     <span class="agent-thinking-elapsed" aria-hidden="true">{{ workedDurationFor(item) }}</span>
                                 </div>
@@ -114,7 +114,7 @@ import {
                                 <div class="agent-markdown" *ngIf="item.kind === 'assistant' && item.text" [innerHTML]="item.text | agentMarkdown" (click)="onMarkdownClick($event)" (contextmenu)="openTranscriptContextMenu($event)"></div>
                                 <details class="agent-work-details" *ngIf="item.kind === 'assistant' && !item.thinking" [open]="item.streaming || isActiveTurn(item.turnId)">
                                     <summary>
-                                        <span>Worked for {{ workedDurationFor(item) }}</span>
+                                        <span>已用时 {{ workedDurationFor(item) }}</span>
                                         <span class="agent-work-summary">{{ workSummaryFor(item) }}</span>
                                     </summary>
                                     <div class="agent-work-body">
@@ -126,16 +126,16 @@ import {
                                             <div class="agent-message-text" *ngIf="activity.text">{{ activity.text }}</div>
                                             <pre class="agent-timeline-command-text" *ngIf="activity.command">{{ activity.command }}</pre>
                                             <details class="agent-timeline-snapshot" *ngIf="activity.snapshot">
-                                                <summary>Captured terminal screen</summary>
+                                                <summary>查看捕获的终端画面</summary>
                                                 <pre>{{ activity.snapshot }}</pre>
                                             </details>
                                         </article>
                                         <section class="agent-reported-files" *ngIf="reportedFilesFor(item.text).length">
-                                            <strong>Files reported by Agent</strong>
+                                            <strong>回复提及的文件</strong>
                                             <ul>
                                                 <li *ngFor="let file of reportedFilesFor(item.text)"><code>{{ file }}</code></li>
                                             </ul>
-                                            <div class="agent-muted">Based on the final response and observed terminal output; the app has not independently inspected the target filesystem.</div>
+                                            <div class="agent-muted">根据最终回复和观察到的终端输出整理；应用没有独立检查目标主机的文件系统。</div>
                                         </section>
                                         <div class="agent-muted" *ngIf="!activityItemsFor(item.turnId).length && !reportedFilesFor(item.text).length">{{ activityEmptyMessageFor(item) }}</div>
                                     </div>
@@ -147,7 +147,7 @@ import {
                 </ng-container>
                 <ng-template #emptyState>
                     <div class="agent-empty-state">
-                        Configure a model and describe what you need. Bind a terminal when the task requires access to a selected machine.
+                        配置模型并输入问题。只有任务需要访问选定主机时才绑定终端。
                     </div>
                 </ng-template>
             </div>
@@ -155,127 +155,138 @@ import {
             <details class="agent-target-card" [open]="!!agentState.pendingReview">
                 <summary class="agent-target-summary">
                     <span class="fas fa-terminal" aria-hidden="true"></span>
-                    <strong>Terminal</strong>
+                    <strong>终端</strong>
                     <span class="agent-target-state" [class.agent-target-bound]="bindingValid" [class.agent-target-invalid]="!!boundTerminal && !bindingValid">
-                        {{ bindingValid ? 'Bound' : boundTerminal ? 'Binding expired' : 'Not bound' }}
+                        {{ bindingValid ? '已绑定' : boundTerminal ? '绑定已失效' : '未绑定' }}
                     </span>
-                    <span class="agent-target-name">{{ boundTerminal?.displayTitle || currentTerminal?.displayTitle || 'Choose a terminal when needed' }}</span>
+                    <span class="agent-target-name">{{ boundTerminal?.displayTitle || currentTerminal?.displayTitle || '需要时选择终端' }}</span>
                 </summary>
                 <div class="agent-target-content">
-                    <div class="agent-muted" *ngIf="activeTaskElsewhere">The terminal binding shown here belongs to {{ activeTaskSessionTitle }}. Its target stays fixed until that task ends.</div>
+                    <div class="agent-muted" *ngIf="activeTaskElsewhere">此处显示的是会话“{{ activeTaskSessionTitle }}”绑定的终端。任务结束前，目标不会改变。</div>
                     <div class="agent-candidate" *ngIf="currentTerminal as terminal; else noTerminal">
                         <span class="fas fa-terminal" aria-hidden="true"></span>
-                        <span class="agent-candidate-title">Focused terminal: {{ terminal.displayTitle }}</span>
+                        <span class="agent-candidate-title">当前选中终端：{{ terminal.displayTitle }}</span>
                     </div>
-                    <ng-template #noTerminal><div class="agent-muted">Focus a terminal pane to choose a target.</div></ng-template>
-                    <button class="btn btn-primary btn-sm agent-bind-button" type="button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive || activeTaskElsewhere">Bind focused terminal</button>
+                    <ng-template #noTerminal><div class="agent-muted">请先选中一个终端面板。</div></ng-template>
+                    <button class="btn btn-primary btn-sm agent-bind-button" type="button" (click)="bindCurrentTerminal()" [disabled]="agentState.taskActive || activeTaskElsewhere">绑定当前终端</button>
                     <div class="agent-binding-feedback" role="status" aria-live="polite" *ngIf="bindingMessage">{{ bindingMessage }}</div>
                     <div class="agent-bound-target" *ngIf="boundTerminal">
                         <div class="agent-bound-row">
                             <span class="fas" [class.fa-link]="bindingValid" [class.fa-triangle-exclamation]="!bindingValid" aria-hidden="true"></span>
-                            <strong>{{ bindingValid ? 'Bound target' : 'Binding expired' }}</strong>
+                            <strong>{{ bindingValid ? '已绑定目标' : '绑定已失效' }}</strong>
                         </div>
                         <div class="agent-muted">{{ boundTerminal.displayTitle }}</div>
-                        <label class="form-label" for="agent-host-label">Host label you confirmed in the terminal</label>
-                        <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive || activeTaskElsewhere" maxlength="128" placeholder="For example: selected bastion host">
-                        <button class="btn btn-outline-secondary btn-sm mt-2" type="button" (click)="clearBinding()" [disabled]="agentState.taskActive || activeTaskElsewhere">Unbind</button>
+                        <label class="form-label" for="agent-host-label">你在终端中确认的主机名称</label>
+                        <input #hostLabelInput id="agent-host-label" class="form-control form-control-sm" [(ngModel)]="hostLabel" [disabled]="!bindingValid || agentState.taskActive || activeTaskElsewhere" maxlength="128" placeholder="例如：已选定的堡垒机内网主机">
+                        <button class="btn btn-outline-secondary btn-sm mt-2" type="button" (click)="clearBinding()" [disabled]="agentState.taskActive || activeTaskElsewhere">解除绑定</button>
                     </div>
                 </div>
             </details>
 
-            <div class="agent-error" *ngIf="agentState.error">
-                <div>{{ agentState.error }}</div>
-                <button class="btn btn-sm btn-outline-secondary mt-2" *ngIf="agentState.taskActive && !agentState.pendingApproval && !agentState.pendingReview && !agentState.busy" (click)="retryModelRequest()">Retry model request</button>
+            <div class="agent-error-compact" role="alert" *ngIf="agentState.error">
+                <span class="fas fa-exclamation-circle" aria-hidden="true"></span>
+                <div class="agent-error-copy"><strong>{{ errorSummary(agentState.error, '模型请求未完成') }}</strong><details><summary>查看错误详情</summary><pre class="agent-error-detail">{{ agentState.error }}</pre></details></div>
+                <button class="btn btn-sm btn-outline-secondary" *ngIf="agentState.taskActive && !agentState.pendingApproval && !agentState.pendingReview && !agentState.busy" (click)="retryModelRequest()">重试</button>
             </div>
 
             <section class="agent-action-card" *ngIf="agentState.pendingApproval as approval">
-                <div class="agent-section-title">Review command</div>
-                <div>Target: <strong>{{ approval.targetLabel }}</strong></div>
+                <div class="agent-section-title">待审批命令</div>
+                <div>目标：<strong>{{ approval.targetLabel }}</strong></div>
                 <pre>{{ approval.command }}</pre>
                 <div class="agent-settings-buttons">
-                    <button class="btn btn-primary btn-sm" (click)="approvePendingAction()" [disabled]="agentState.busy || !target.isValid(approval.binding)">Approve and run</button>
-                    <button class="btn btn-outline-secondary btn-sm" (click)="rejectPendingAction()" [disabled]="agentState.busy">Reject</button>
+                    <button class="btn btn-primary btn-sm" (click)="approvePendingAction()" [disabled]="agentState.busy || !target.isValid(approval.binding)">批准并执行</button>
+                    <button class="btn btn-outline-secondary btn-sm" (click)="rejectPendingAction()" [disabled]="agentState.busy">拒绝</button>
                 </div>
-                <div class="agent-muted">The exact command will be sent to this terminal's existing PTY.</div>
+                <div class="agent-muted">确认后，命令只会发送到此终端当前的 PTY。</div>
             </section>
 
-            <div class="agent-error" *ngIf="connectionMessage" role="status">{{ connectionMessage }}</div>
+            <div class="agent-error-compact agent-error-notice" *ngIf="connectionMessage" role="status"><span class="fas fa-info-circle" aria-hidden="true"></span><div class="agent-error-copy"><strong>{{ errorSummary(connectionMessage, '操作未完成') }}</strong><details><summary>查看详细信息</summary><pre class="agent-error-detail">{{ connectionMessage }}</pre></details></div><button class="agent-notice-dismiss" type="button" (click)="connectionMessage = ''" aria-label="关闭提示">×</button></div>
 
             <section class="agent-review-card" *ngIf="agentState.pendingReview as review">
-                <div class="agent-section-title">Terminal result needs review</div>
-                <div class="agent-muted">Completion is unknown. The Agent will not interrupt a dispatched command. If it is still running, stop it manually in the terminal (usually Ctrl+C) before choosing either review action. “End task” ends only the Agent task; it does not stop the terminal command.</div>
-                <div class="agent-muted">After you continue, the Agent will interpret this output and reply in chat.</div>
+                <div class="agent-section-title">需要复核终端结果</div>
+                <div class="agent-muted">命令结果目前无法确认。智能体不会中断已发送的命令。如果命令仍在运行，请先在终端手动停止（通常按 Ctrl+C），再选择复核操作。“结束任务”只结束智能体任务，不会停止终端命令。</div>
+                <div class="agent-muted">继续后，智能体会根据终端输出进行分析并在对话中回复。</div>
                 <pre *ngIf="review.snapshotAvailable">{{ review.snapshot }}</pre>
-                <div class="agent-muted" *ngIf="!review.snapshotAvailable">The terminal screen could not be captured.</div>
+                <div class="agent-muted" *ngIf="!review.snapshotAvailable">无法获取终端画面。</div>
                 <div class="agent-settings-buttons">
-                    <button class="btn btn-primary btn-sm" (click)="continueAfterReview()" [disabled]="agentState.busy || activeTaskElsewhere || !agentState.reviewTargetBound">I reviewed it; continue</button>
-                    <button class="btn btn-outline-secondary btn-sm" (click)="endTaskAfterReview()" [disabled]="agentState.busy || activeTaskElsewhere || !agentState.reviewTargetBound">End task</button>
+                    <button class="btn btn-primary btn-sm" (click)="continueAfterReview()" [disabled]="agentState.busy || activeTaskElsewhere || !agentState.reviewTargetBound">已复核，继续</button>
+                    <button class="btn btn-outline-secondary btn-sm" (click)="endTaskAfterReview()" [disabled]="agentState.busy || activeTaskElsewhere || !agentState.reviewTargetBound">结束任务</button>
                 </div>
             </section>
 
-            <form class="agent-composer" (ngSubmit)="startTask()">
-                <div class="agent-context-references" *ngIf="contextReferences.length">
-                    <span class="agent-context-reference" *ngFor="let reference of contextReferences">
-                        <span class="fas fa-quote-left" aria-hidden="true"></span><span class="agent-context-label">{{ reference.source }}</span>
-                        <button type="button" [attr.aria-label]="'Remove context from ' + reference.source" (click)="removeContextReference(reference.id)">×</button>
-                    </span>
-                </div>
-                <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" (ngModelChange)="onDraftChanged($event)" (keydown)="onComposerKeydown($event)" (contextmenu)="openComposerContextMenu($event)" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="Ask a question or describe a task"></textarea>
-                <div class="agent-composer-toolbar">
-                    <details class="agent-composer-popover">
-                        <summary title="Add context or files"><span class="fas fa-plus" aria-hidden="true"></span></summary>
-                        <div class="agent-popover-menu">
-                            <button type="button" disabled title="Available in the attachments milestone">Add files <small>Coming later</small></button>
-                            <button type="button" disabled title="Available in the web-search milestone">Web search <small>Coming later</small></button>
+            <form #composerForm class="agent-composer" (ngSubmit)="startTask()">
+                <div class="agent-composer-box">
+                    <div class="agent-context-references" *ngIf="contextReferences.length">
+                        <span class="agent-context-reference" *ngFor="let reference of contextReferences">
+                            <span class="fas fa-quote-left" aria-hidden="true"></span><span class="agent-context-label">{{ reference.source }}</span>
+                            <button type="button" [attr.aria-label]="'移除上下文：' + reference.source" (click)="removeContextReference(reference.id)">×</button>
+                        </span>
+                    </div>
+                    <textarea #agentPromptInput class="form-control" name="agentPrompt" [(ngModel)]="prompt" (ngModelChange)="onDraftChanged($event)" (keydown)="onComposerKeydown($event)" (contextmenu)="openComposerContextMenu($event)" rows="3" maxlength="4000" [disabled]="!canEditPrompt" placeholder="提问，或描述你要完成的任务"></textarea>
+                    <div class="agent-composer-controls">
+                        <div class="agent-composer-toolbar">
+                            <details class="agent-composer-popover">
+                                <summary title="添加上下文或文件" aria-label="添加上下文或文件"><span class="fas fa-plus" aria-hidden="true"></span></summary>
+                                <div class="agent-popover-menu">
+                                    <button type="button" disabled title="将在附件功能阶段开放">添加文件 <small>即将推出</small></button>
+                                    <button type="button" disabled title="将在联网搜索功能阶段开放">联网搜索 <small>即将推出</small></button>
+                                </div>
+                            </details>
+                            <details class="agent-composer-popover agent-model-popover">
+                                <summary [title]="'模型：' + (model || '未选择')"><span class="fas fa-microchip" aria-hidden="true"></span><span class="agent-popover-summary-text">{{ model || '选择模型' }}</span><span *ngIf="reasoningSupported" class="agent-model-effort-pill">{{ reasoningLabel }}</span></summary>
+                                <div class="agent-popover-menu agent-model-menu">
+                                    <label>连接
+                                        <select class="form-select form-select-sm" aria-label="模型连接" [(ngModel)]="selectedConnectionId" name="agentConnection" (ngModelChange)="changeConnection($event)" [disabled]="!canEditPrompt">
+                                            <option *ngFor="let profile of connectionProfiles" [ngValue]="profile.id">{{ connectionDisplayName(profile) }}</option>
+                                        </select>
+                                    </label>
+                                    <label *ngIf="modelChoices.length">选择模型
+                                        <select class="form-select form-select-sm" aria-label="选择模型" [(ngModel)]="model" name="agentModel" (ngModelChange)="onModelChanged($event)" [disabled]="!canEditPrompt">
+                                            <option *ngIf="currentModelMissingFromChoices" [value]="model">{{ model }}（当前手动设置）</option>
+                                            <option *ngFor="let choice of modelChoices" [value]="choice.id">{{ choice.id }}</option>
+                                        </select>
+                                    </label>
+                                    <label>模型 ID
+                                        <input class="form-control form-control-sm" aria-label="模型 ID" [(ngModel)]="model" [ngModelOptions]="{standalone: true}" (ngModelChange)="onModelChanged($event)" (keydown.enter)="$event.preventDefault(); $event.stopPropagation()" [disabled]="!canEditPrompt" placeholder="输入模型名称">
+                                    </label>
+                                    <button class="agent-model-refresh" type="button" (click)="refreshComposerModelList()" [disabled]="fetchingModelChoices || !canEditPrompt || !selectedConnection">{{ fetchingModelChoices ? '正在获取模型…' : '获取模型列表' }}</button>
+                                    <small class="agent-model-capability-note" *ngIf="composerModelMessage">{{ composerModelMessage }}</small>
+                                    <div class="agent-reasoning-setting">
+                                        <label *ngIf="reasoningSupported; else unavailableReasoning">推理强度
+                                            <select class="form-select form-select-sm" aria-label="推理强度" [(ngModel)]="reasoningEffort" name="agentReasoning" (ngModelChange)="onComposerPreferencesChanged()" [disabled]="!canEditPrompt">
+                                                <option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="very_high">极高</option>
+                                            </select>
+                                        </label>
+                                        <ng-template #unavailableReasoning>
+                                            <span class="agent-model-menu-label">推理强度</span>
+                                            <small class="agent-model-capability-note">{{ reasoningUnavailableMessage }}</small>
+                                        </ng-template>
+                                    </div>
+                                </div>
+                            </details>
+                            <span class="agent-composer-state" *ngIf="draftSaveState">{{ draftSaveState }}</span>
+                            <span class="agent-composer-state" *ngIf="agentState.busy">正在处理…</span>
+                            <span class="agent-composer-state" *ngIf="agentState.taskActive && !agentState.busy">任务运行中</span>
                         </div>
-                    </details>
-                    <details class="agent-composer-popover agent-model-popover">
-                        <summary [title]="'Model: ' + (model || 'not selected')"><span class="fas fa-microchip" aria-hidden="true"></span><span class="agent-popover-summary-text">{{ model || 'Model' }}</span></summary>
-                        <div class="agent-popover-menu agent-model-menu">
-                            <label>Connection
-                                <select class="form-select form-select-sm" aria-label="Model connection" [(ngModel)]="selectedConnectionId" name="agentConnection" (ngModelChange)="changeConnection($event)" [disabled]="!canEditPrompt">
-                                    <option *ngFor="let profile of connectionProfiles" [ngValue]="profile.id">{{ profile.name }}</option>
-                                </select>
-                            </label>
-                            <label>Model
-                                <input class="form-control form-control-sm" aria-label="Model" [(ngModel)]="model" [ngModelOptions]="{standalone: true}" [attr.list]="'agent-model-options-' + selectedConnectionId" (ngModelChange)="onModelChanged($event)" (keydown.enter)="$event.preventDefault(); $event.stopPropagation()" [disabled]="!canEditPrompt" placeholder="Enter or select a model">
-                                <datalist [id]="'agent-model-options-' + selectedConnectionId"><option *ngFor="let choice of modelChoices" [value]="choice.id"></option></datalist>
-                            </label>
+                        <div class="agent-composer-actions">
+                            <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.busy" (click)="stopTask()" [disabled]="agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing'" [title]="agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing' ? '已批准的终端操作不会被中断；请等待复核状态。' : '停止当前任务'">{{ agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing' ? '命令执行中' : '停止' }}</button>
+                            <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.taskActive && !agentState.busy" (click)="stopTask()">停止任务</button>
+                            <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="editingQuestion" (click)="cancelQuestionEdit()">取消编辑</button>
+                            <button class="agent-send-button" type="submit" [disabled]="!canStartTask" [title]="canStartTask ? (editingQuestion ? '重新生成回复' : '开始任务') : taskBlockReason" [attr.aria-label]="editingQuestion ? '重新生成回复' : '开始任务'"><span class="fas fa-arrow-up" aria-hidden="true"></span><span>{{ editingQuestion ? '重新生成' : '开始任务' }}</span></button>
                         </div>
-                    </details>
-                    <details *ngIf="reasoningSupported" class="agent-composer-popover">
-                        <summary [title]="'Reasoning effort: ' + reasoningLabel"><span class="fas fa-brain" aria-hidden="true"></span><span>{{ reasoningLabel }}</span></summary>
-                        <div class="agent-popover-menu agent-reasoning-menu">
-                            <label>Reasoning effort
-                                <select class="form-select form-select-sm" aria-label="Reasoning effort" [(ngModel)]="reasoningEffort" name="agentReasoning" (ngModelChange)="onComposerPreferencesChanged()" [disabled]="!canEditPrompt">
-                                    <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="very_high">Very High</option>
-                                </select>
-                            </label>
-                        </div>
-                    </details>
-                    <span class="agent-composer-key-hint">Enter to send · Ctrl+Enter for newline</span>
+                    </div>
                 </div>
-                <div class="agent-muted agent-composer-hint" *ngIf="taskBlockReason && !agentState.busy && !agentState.taskActive">{{ taskBlockReason }}</div>
-                <div class="agent-composer-footer">
-                    <span class="agent-muted" *ngIf="editingQuestion">Editing the latest question; sending replaces its reply in this session.</span>
-                    <span class="agent-muted" *ngIf="draftSaveState">{{ draftSaveState }}</span>
-                    <span class="agent-muted" *ngIf="agentState.busy">Working…</span>
-                    <span class="agent-muted" *ngIf="agentState.taskActive && !agentState.busy">Task active</span>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.busy" (click)="stopTask()" [disabled]="agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing'" [title]="agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing' ? 'The approved PTY action is not interrupted; wait for its review state.' : 'Stop this task'">{{ agentState.thread?.status === 'executing' || agentState.thread?.status === 'observing' ? 'Command in progress' : 'Stop' }}</button>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="agentState.taskActive && !agentState.busy" (click)="stopTask()">Stop task</button>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" *ngIf="editingQuestion" (click)="cancelQuestionEdit()">Cancel edit</button>
-                    <button class="btn btn-primary btn-sm" type="submit" [disabled]="!canStartTask">{{ editingQuestion ? 'Regenerate answer' : 'Start task' }}</button>
-                </div>
+                <div class="agent-composer-notice" *ngIf="taskBlockReason && (prompt.trim() || contextReferences.length) && !agentState.busy && !agentState.taskActive"><span class="fas fa-info-circle" aria-hidden="true"></span>{{ taskBlockReason }}</div>
             </form>
             <div class="agent-context-menu" *ngIf="contextMenu.visible" [style.left.px]="contextMenu.x" [style.top.px]="contextMenu.y" (click)="$event.stopPropagation()">
                 <ng-container *ngIf="contextMenu.source === 'transcript'; else composerMenu">
-                    <button type="button" (click)="copyContextSelection()">Copy</button>
-                    <button type="button" (click)="addSelectionAsContext()">Add as context</button>
+                    <button type="button" (click)="copyContextSelection()">复制</button>
+                    <button type="button" (click)="addSelectionAsContext()">添加为上下文</button>
                 </ng-container>
                 <ng-template #composerMenu>
-                    <button type="button" (click)="cutComposerSelection()" [disabled]="!contextMenu.selection">Cut</button>
-                    <button type="button" (click)="copyContextSelection()" [disabled]="!contextMenu.selection">Copy</button>
-                    <button type="button" (click)="pasteIntoComposer()">Paste</button>
+                    <button type="button" (click)="cutComposerSelection()" [disabled]="!contextMenu.selection">剪切</button>
+                    <button type="button" (click)="copyContextSelection()" [disabled]="!contextMenu.selection">复制</button>
+                    <button type="button" (click)="pasteIntoComposer()">粘贴</button>
                 </ng-template>
             </div>
         </div>
@@ -377,22 +388,47 @@ import {
         .agent-action-card pre, .agent-review-card pre { max-height: 180px; overflow: auto; margin: 8px 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--theme-bg); color: var(--theme-fg); user-select: text; -webkit-user-select: text; }
         .agent-error { color: var(--bs-danger); }
         .agent-composer { flex: 0 0 auto; padding: 10px; border-top: 1px solid var(--theme-secondary); }
-        .agent-composer textarea { resize: vertical; max-height: 160px; }
-        .agent-composer-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 7px; min-width: 0; }
+        .agent-composer-box { overflow: visible; padding: 7px; border: 1px solid var(--theme-secondary); border-radius: 8px; background: var(--theme-bg); }
+        .agent-composer-box:focus-within { border-color: var(--theme-primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--theme-primary) 45%, transparent); }
+        .agent-composer textarea { width: 100%; min-height: 64px; max-height: 160px; resize: vertical; padding: 5px 7px; border: 0; background: transparent; box-shadow: none; }
+        .agent-composer-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; margin-top: 5px; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--theme-secondary) 70%, transparent); }
+        .agent-composer-toolbar, .agent-composer-actions { display: flex; align-items: center; gap: 6px; min-width: 0; }
+        .agent-composer-toolbar { flex: 1 1 180px; flex-wrap: wrap; }
+        .agent-composer-actions { flex: 0 0 auto; margin-left: auto; }
         .agent-composer-popover { position: relative; flex: 0 0 auto; }
-        .agent-composer-popover > summary { display: flex; width: auto; max-width: 155px; min-height: 30px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--theme-secondary); border-radius: 4px; cursor: pointer; list-style: none; font-size: 11px; }
+        .agent-composer-popover > summary { display: flex; width: auto; max-width: 210px; min-height: 30px; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--theme-secondary); border-radius: 6px; cursor: pointer; list-style: none; font-size: 11px; }
         .agent-composer-popover:first-child > summary { width: 30px; justify-content: center; padding: 0; }
-        .agent-popover-summary-text { max-width: 95px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-popover-summary-text { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-model-popover > summary { max-width: 170px; }
+        .agent-model-popover .agent-popover-summary-text { max-width: 100px; }
+        .agent-model-effort-pill { padding: 1px 5px; border-radius: 999px; background: var(--theme-bg-more-2); color: var(--theme-fg-more-2); font-size: 10px; }
         .agent-composer-popover > summary::-webkit-details-marker { display: none; }
-        .agent-popover-menu { position: absolute; z-index: 30; bottom: 34px; left: 0; min-width: 180px; padding: 5px; border: 1px solid var(--theme-secondary); border-radius: 5px; background: var(--theme-bg); box-shadow: 0 5px 16px rgba(0, 0, 0, .28); }
+        .agent-popover-menu { position: absolute; z-index: 30; bottom: 38px; left: 0; min-width: 210px; padding: 6px; border: 1px solid var(--theme-secondary); border-radius: 7px; background: var(--theme-bg); box-shadow: 0 5px 16px rgba(0, 0, 0, .28); }
         .agent-popover-menu button { display: flex; width: 100%; justify-content: space-between; padding: 7px; border: 0; background: transparent; color: var(--theme-fg); text-align: left; }
         .agent-popover-menu button:disabled { opacity: .55; }
         .agent-popover-menu small { color: var(--theme-fg-more-2); }
-        .agent-model-menu { width: 260px; max-width: calc(100vw - 30px); }
-        .agent-reasoning-menu { width: 190px; max-width: calc(100vw - 30px); }
+        .agent-model-menu { width: 280px; max-width: calc(100vw - 30px); }
+        .agent-model-refresh { width: calc(100% - 10px); margin: 3px 5px 5px; padding: 5px 7px; border: 1px solid var(--theme-secondary); border-radius: 4px; background: transparent; color: var(--theme-fg); text-align: center; font-size: 11px; }
+        .agent-model-refresh:hover:not(:disabled) { background: var(--theme-bg-more-2); }
+        .agent-model-refresh:disabled { opacity: .55; }
         .agent-popover-menu label { display: block; padding: 5px; color: var(--theme-fg-more-2); font-size: 11px; }
         .agent-popover-menu .form-control, .agent-popover-menu .form-select { margin-top: 4px; }
-        .agent-composer-key-hint { flex: 1 0 100%; min-width: 0; color: var(--theme-fg-more-2); font-size: 10px; }
+        .agent-model-capability-note { display: block; padding: 4px 5px 6px; color: var(--theme-fg-more-2); font-size: 10px; line-height: 1.4; }
+        .agent-model-menu-label { display: block; padding: 5px 5px 0; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-reasoning-setting > label { display: block; margin: 0; padding: 5px; color: var(--theme-fg-more-2); font-size: 11px; }
+        .agent-composer-state { min-width: 0; overflow: hidden; color: var(--theme-fg-more-2); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+        .agent-send-button { display: inline-flex; min-width: 32px; height: 32px; flex: 0 0 auto; align-items: center; justify-content: center; gap: 7px; padding: 0 11px; border: 0; border-radius: 16px; background: var(--theme-primary); color: var(--theme-bg); font-size: 12px; font-weight: 600; white-space: nowrap; }
+        .agent-send-button:disabled { opacity: .45; cursor: not-allowed; }
+        .agent-composer-notice { display: flex; align-items: flex-start; gap: 6px; margin: 6px 2px 0; color: var(--theme-fg-more-2); font-size: 10px; line-height: 1.4; }
+        .agent-error-compact { display: flex; align-items: flex-start; gap: 8px; margin: 6px 10px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--bs-danger) 45%, var(--theme-secondary)); border-radius: 6px; background: color-mix(in srgb, var(--bs-danger) 7%, var(--theme-bg)); font-size: 11px; }
+        .agent-error-notice { border-color: var(--theme-secondary); background: var(--theme-bg-more-2); }
+        .agent-error-compact > .fas { margin-top: 2px; color: var(--bs-danger); }
+        .agent-error-notice > .fas { color: var(--theme-fg-more-2); }
+        .agent-error-copy { flex: 1 1 auto; min-width: 0; }
+        .agent-error-compact details { margin-top: 3px; color: var(--theme-fg-more-2); }
+        .agent-error-compact details > summary { cursor: pointer; }
+        .agent-error-detail { max-height: 100px; overflow: auto; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--theme-fg); font: inherit; }
+        .agent-notice-dismiss { flex: 0 0 auto; padding: 0 4px; border: 0; background: transparent; color: var(--theme-fg-more-2); font-size: 18px; line-height: 1; }
         .agent-context-references { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
         .agent-context-reference { display: inline-flex; max-width: 100%; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid var(--theme-secondary); border-radius: 999px; background: var(--theme-bg-more-2); font-size: 10px; }
         .agent-context-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -401,9 +437,6 @@ import {
         .agent-context-menu button { padding: 6px 9px; border: 0; border-radius: 3px; background: transparent; color: var(--theme-fg); text-align: left; }
         .agent-context-menu button:not(:disabled):hover { background: var(--theme-bg-more-2); }
         .agent-context-menu button:disabled { opacity: .5; }
-        .agent-composer-hint { margin-top: 6px; }
-        .agent-composer-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-        .agent-composer-footer .agent-muted { margin-right: auto; }
         .agent-panel { overflow: hidden; }
         .agent-session-history { flex: 0 0 auto; padding: 6px 10px; border-bottom: 1px solid var(--theme-secondary); }
         .agent-history-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 5px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--theme-fg); font: inherit; cursor: pointer; }
@@ -479,6 +512,8 @@ export class AgentSidebarComponent extends BaseComponent {
     openSessionActionsId: string|null = null
     sessionNavigationBusy = false
     startingTask = false
+    fetchingModelChoices = false
+    composerModelMessage = ''
     selectedForDeletion = new Set<string>()
     private clockNow = Date.now()
     private draftTimer: number|null = null
@@ -487,6 +522,7 @@ export class AgentSidebarComponent extends BaseComponent {
     private editingTurnId: string|null = null
     private draftBeforeQuestionEdit = ''
 
+    @ViewChild('composerForm') private composerForm?: ElementRef<HTMLFormElement>
     @ViewChild('hostLabelInput') private hostLabelInput?: ElementRef<HTMLInputElement>
     @ViewChild('agentPromptInput') private agentPromptInput?: ElementRef<HTMLTextAreaElement>
     @ViewChild('renameSessionInput') private renameSessionInput?: ElementRef<HTMLInputElement>
@@ -528,7 +564,7 @@ export class AgentSidebarComponent extends BaseComponent {
             if (!binding) {
                 this.hostLabel = ''
             } else if (!binding.valid) {
-                this.bindingMessage = 'The terminal session changed or closed. Bind the focused terminal again.'
+                this.bindingMessage = '终端会话已更换或关闭，请重新绑定当前终端。'
             } else if (!this.activeTaskElsewhere) {
                 this.hostLabel = this.agentState.thread?.targetLabel ?? ''
             }
@@ -546,7 +582,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 this.prompt = state.sessions.find(session => session.id === state.selectedSessionId)?.draft ?? ''
                 this.closeContextMenu()
                 this.loadComposerState(state.selectedSessionId)
-                this.draftSaveState = this.prompt ? 'Draft saved' : ''
+                this.draftSaveState = this.prompt ? '草稿已保存' : ''
                 if (!this.activeTaskElsewhere) {
                     this.hostLabel = state.sessions.find(session => session.id === state.selectedSessionId)?.thread?.targetLabel ?? ''
                 }
@@ -580,16 +616,31 @@ export class AgentSidebarComponent extends BaseComponent {
         return this.settings.profile(this.selectedConnectionId)
     }
 
+    connectionDisplayName (profile: AgentConnectionProfile): string {
+        return profile.name === 'Default connection' ? '默认连接' : profile.name
+    }
+
     get reasoningSupported (): boolean {
-        return !!this.modelChoices.find(choice => choice.id === this.model)?.supportsReasoningEffort
+        return !!this.modelChoices.find(choice => choice.id === this.model.trim())?.supportsReasoningEffort
+    }
+
+    get currentModelMissingFromChoices (): boolean {
+        return !!this.model.trim() && !this.modelChoices.some(choice => choice.id === this.model.trim())
+    }
+
+    get reasoningUnavailableMessage (): string {
+        if (!this.model.trim()) { return '选择模型后，系统会检查该模型是否支持推理强度。' }
+        if (!this.modelChoices.length) { return '点击“获取模型列表”检查支持情况；确认支持前不会发送推理强度参数。' }
+        if (this.currentModelMissingFromChoices) { return '当前模型不在已获取的列表中，无法确认是否支持推理强度。' }
+        return '模型接口未声明支持推理强度，因此暂不提供档位选择。'
     }
 
     get reasoningLabel (): string {
         switch (this.reasoningEffort) {
-            case 'low': return 'Low'
-            case 'high': return 'High'
-            case 'very_high': return 'Very High'
-            default: return 'Medium'
+            case 'low': return '低'
+            case 'high': return '高'
+            case 'very_high': return '极高'
+            default: return '中'
         }
     }
 
@@ -639,6 +690,7 @@ export class AgentSidebarComponent extends BaseComponent {
         this.model = profile?.model ?? ''
         this.modelChoices = profile?.models ?? []
         this.reasoningEffort = this.settings.behavior.defaultReasoningEffort
+        this.composerModelMessage = ''
         this.apiKey = ''
         this.onComposerPreferencesChanged()
     }
@@ -650,12 +702,34 @@ export class AgentSidebarComponent extends BaseComponent {
         this.onComposerPreferencesChanged()
     }
 
+    async refreshComposerModelList (): Promise<void> {
+        const profile = this.selectedConnection
+        if (!profile || this.fetchingModelChoices) { return }
+        this.fetchingModelChoices = true
+        this.connectionMessage = ''
+        this.composerModelMessage = ''
+        try {
+            const models = await this.settings.fetchModels(profile)
+            const updatedProfiles = this.connectionProfiles.map(item => item.id === profile.id
+                ? { ...item, models }
+                : item)
+            await this.settings.saveProfiles(updatedProfiles)
+            this.connectionProfiles = updatedProfiles
+            this.modelChoices = models
+            this.composerModelMessage = `已获取 ${models.length} 个模型。`
+        } catch (error) {
+            this.connectionMessage = error instanceof Error ? error.message : '无法获取模型列表。'
+        } finally {
+            this.fetchingModelChoices = false
+        }
+    }
+
     onComposerPreferencesChanged (): void {
         const sessionId = this.agentState.selectedSessionId
         const isSavedSession = this.agentState.sessions.some(session => session.id === sessionId)
         if (!isSavedSession && !this.prompt.trim() && !this.contextReferences.length) { return }
         void this.coordinator.saveDraft(this.prompt, sessionId, this.contextReferences, this.composerPreferences).catch(() => {
-            this.draftSaveState = 'Draft not saved'
+            this.draftSaveState = '草稿未保存'
         })
     }
 
@@ -669,12 +743,12 @@ export class AgentSidebarComponent extends BaseComponent {
 
     get activeTaskSessionTitle (): string {
         const session = this.agentState.sessions.find(item => item.id === this.agentState.activeTaskSessionId)
-        return session?.title ?? 'The active task'
+        return session?.title ?? '当前任务'
     }
 
     get activeTaskStatus (): string {
         const session = this.agentState.sessions.find(item => item.id === this.agentState.activeTaskSessionId)
-        return session ? this.storedSessionStatus(session) : 'running'
+        return session ? this.storedSessionStatus(session) : '运行中'
     }
 
     get canStopActiveTask (): boolean {
@@ -739,17 +813,17 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     questionEditReason (item: AgentTimelineItem): string {
-        if (!this.isLatestQuestion(item)) { return 'Only the latest question can be edited.' }
+        if (!this.isLatestQuestion(item)) { return '只能编辑当前会话的最新问题。' }
         const thread = this.agentState.thread
         const question = thread?.events.find(event => event.id === item.id)
         if (question?.type === 'userMessage'
             && thread?.events.some(event => event.turnId === question.turnId && event.type === 'commandSent')) {
-            return 'This turn already sent a terminal command and cannot be edited safely.'
+            return '此轮已向终端发送命令，为避免重复执行，不能编辑。'
         }
         if (this.agentState.pendingReview ?? ['executing', 'observing', 'waitingReview'].includes(this.agentState.thread?.status ?? '')) {
-            return 'Resolve the terminal action before editing this question.'
+            return '请先复核终端操作，再编辑此问题。'
         }
-        return 'Edit the latest question and regenerate its answer in this session.'
+        return '编辑最新问题，并在当前会话中重新生成回复。'
     }
 
     get timelineItems (): AgentTimelineItem[] {
@@ -827,19 +901,19 @@ export class AgentSidebarComponent extends BaseComponent {
             return ''
         }
         switch (thread.status) {
-            case 'planning': return 'Planning next step'
-            case 'streaming': return 'Preparing response'
-            case 'waitingApproval': return 'Waiting for approval'
-            case 'executing': return 'Running approved command'
-            case 'observing': return 'Checking terminal output'
-            case 'waitingReview': return 'Review needed'
-            case 'pausedDisconnected': return 'Paused · terminal disconnected'
-            case 'pausedRestart': return 'Paused after restart'
-            case 'completed': return 'Completed'
-            case 'failed': return 'Failed'
-            case 'cancelled': return 'Stopped'
+            case 'planning': return '正在规划下一步'
+            case 'streaming': return '正在准备回复'
+            case 'waitingApproval': return '等待审批'
+            case 'executing': return '正在执行已批准的命令'
+            case 'observing': return '正在检查终端输出'
+            case 'waitingReview': return '需要复核'
+            case 'pausedDisconnected': return '已暂停 · 终端断开'
+            case 'pausedRestart': return '重启后已暂停'
+            case 'completed': return '已完成'
+            case 'failed': return '失败'
+            case 'cancelled': return '已停止'
         }
-        return 'Working'
+        return '处理中'
     }
 
     isActiveTurn (turnId?: string): boolean {
@@ -853,24 +927,24 @@ export class AgentSidebarComponent extends BaseComponent {
         const startedAt = item.thinking
             ? item.timestamp
             : turnId ? this.cachedTurnStartedAt.get(turnId) : undefined
-        if (startedAt === undefined) { return '0 sec' }
+        if (startedAt === undefined) { return '0 秒' }
         const latestEventAt = turnId ? this.cachedTurnLatestEventAt.get(turnId) ?? item.timestamp : item.timestamp
         const end = this.isActiveTurn(turnId) ? this.clockNow : Math.max(item.timestamp, latestEventAt)
         const totalSeconds = Math.floor(Math.max(0, end - startedAt) / 1000)
-        if (totalSeconds < 60) { return `${totalSeconds} sec` }
+        if (totalSeconds < 60) { return `${totalSeconds} 秒` }
         const minutes = Math.floor(totalSeconds / 60)
         const seconds = totalSeconds % 60
-        if (minutes < 60) { return `${minutes} min ${seconds} sec` }
-        return `${Math.floor(minutes / 60)} hr ${minutes % 60} min`
+        if (minutes < 60) { return `${minutes} 分 ${seconds} 秒` }
+        return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`
     }
 
     workSummaryFor (item: AgentTimelineItem): string {
         const activities = this.activityItemsFor(item.turnId)
-        const commandCount = activities.filter(activity => activity.title === 'Command sent to terminal').length
+        const commandCount = activities.filter(activity => activity.title === '已向终端发送命令').length
         const files = this.reportedFilesFor(item.text)
-        const summaries = files.length ? [`${files.length} file${files.length === 1 ? '' : 's'} reported`] : []
-        if (commandCount) { summaries.push(`${commandCount} command${commandCount === 1 ? '' : 's'} run`) }
-        return summaries.join(' · ') || 'Reply activity'
+        const summaries = files.length ? [`提及 ${files.length} 个文件`] : []
+        if (commandCount) { summaries.push(`执行 ${commandCount} 条命令`) }
+        return summaries.join(' · ') || '回复过程'
     }
 
     reportedFilesFor (text?: string): string[] {
@@ -898,8 +972,23 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     activityEmptyMessageFor (item: AgentTimelineItem): string {
-        if (item.streaming && !item.text?.trim()) { return 'Preparing a response…' }
-        return 'No terminal commands ran for this reply.'
+        if (item.streaming && !item.text?.trim()) { return '正在准备回复…' }
+        return '此回复没有执行终端命令。'
+    }
+
+    errorSummary (message: string, fallback: string): string {
+        const normalized = message.toLowerCase()
+        const status = /\bhttp\s+(\d{3})\b/i.exec(message)?.[1]
+        if (status === '400') { return '模型接口拒绝了本次请求' }
+        if (status === '401' || status === '403') { return '认证失败，请检查 API 密钥和访问权限' }
+        if (status === '404') { return '接口地址或模型 ID 不存在' }
+        if (status === '429') { return '请求过于频繁或账户额度不足' }
+        if (status === '408') { return '模型服务响应超时，请稍后重试' }
+        if (status && Number(status) >= 500) { return '模型服务暂时异常，请稍后重试' }
+        if (/api.?key|密钥|unauthorized|authentication|认证/.test(normalized)) { return '请检查 API 密钥和访问权限' }
+        if (/connect|network|fetch|连接|网络/.test(normalized)) { return '无法连接模型服务，请检查接口地址和网络' }
+        if (/invalid response|无效响应|响应格式/.test(normalized)) { return '模型服务返回了无法识别的响应' }
+        return fallback
     }
 
     async copyMessage (id: string, text: string|undefined): Promise<void> {
@@ -915,7 +1004,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 }
             }
             this.copiedMessageId = id
-            this.copyFeedback = 'Copied to clipboard.'
+            this.copyFeedback = '已复制。'
             window.setTimeout(() => {
                 if (this.copiedMessageId === id) {
                     this.copiedMessageId = ''
@@ -923,7 +1012,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 }
             }, 1800)
         } catch {
-            this.copyFeedback = 'Could not copy the message. Check clipboard access.'
+            this.copyFeedback = '复制失败，请检查剪贴板权限。'
         }
     }
 
@@ -952,6 +1041,16 @@ export class AgentSidebarComponent extends BaseComponent {
         void this.startTask()
     }
 
+    @HostListener('document:click', ['$event'])
+    closeComposerPopoversOnOutsideClick (event: MouseEvent): void {
+        const target = event.target
+        const form = this.composerForm?.nativeElement
+        if (!form || !(target instanceof Node)) { return }
+        for (const popover of Array.from(form.querySelectorAll<HTMLDetailsElement>('.agent-composer-popover[open]'))) {
+            if (!popover.contains(target)) { popover.open = false }
+        }
+    }
+
     openTranscriptContextMenu (event: MouseEvent): void {
         const selection = window.getSelection()?.toString().trim() ?? ''
         if (!selection) { return }
@@ -963,7 +1062,7 @@ export class AgentSidebarComponent extends BaseComponent {
             y: Math.min(event.clientY, window.innerHeight - 100),
             source: 'transcript',
             selection: selection.slice(0, 4000),
-            label: (event.target as Element).closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) ?? 'Conversation selection',
+            label: (event.target as Element).closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) ?? '对话选区',
         }
     }
 
@@ -978,7 +1077,7 @@ export class AgentSidebarComponent extends BaseComponent {
             y: Math.min(event.clientY, window.innerHeight - 120),
             source: 'composer',
             selection,
-            label: 'Composer selection',
+            label: '输入框选区',
         }
     }
 
@@ -997,7 +1096,7 @@ export class AgentSidebarComponent extends BaseComponent {
         this.closeContextMenu()
         if (!text) { return }
         if (this.contextReferences.length >= 20 || this.contextReferences.reduce((size, reference) => size + reference.text.length, 0) + text.length > 3000) {
-            this.connectionMessage = 'Selected context is limited to 20 references and 3,000 characters per draft.'
+            this.connectionMessage = '每份草稿最多添加 20 条上下文，总长度不能超过 3,000 个字符。'
             return
         }
         this.contextReferences = [...this.contextReferences, {
@@ -1028,7 +1127,7 @@ export class AgentSidebarComponent extends BaseComponent {
         }
         if (!copied) {
             this.closeContextMenu()
-            this.connectionMessage = 'Could not copy the selected text, so it was not cut.'
+            this.connectionMessage = '无法复制所选文字，因此没有剪切。'
             return
         }
         this.prompt = `${this.prompt.slice(0, start)}${this.prompt.slice(end)}`
@@ -1055,7 +1154,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 input.setSelectionRange(start + text.length, start + text.length)
             })
         } catch {
-            this.connectionMessage = 'Clipboard access is unavailable. Use Ctrl+V in the Agent input.'
+            this.connectionMessage = '无法访问剪贴板。请在智能体输入框中按 Ctrl+V 粘贴。'
         }
     }
 
@@ -1111,40 +1210,34 @@ export class AgentSidebarComponent extends BaseComponent {
     get taskBlockReason (): string {
         const profile = this.selectedConnection
         if (!this.agentState.storageReady) {
-            return this.agentState.storageError ?? 'Opening persistent Agent storage.'
+            return this.agentState.storageError ?? '正在打开会话存储。'
         }
         if (this.agentState.storageError) {
             return this.agentState.storageError
         }
         if (this.agentState.activeTaskSessionId && this.agentState.activeTaskSessionId !== this.agentState.selectedSessionId) {
-            return 'Another session has the active task. Return to it and complete or stop it before starting here.'
+            return '另一个会话正在运行任务。请先返回该会话并完成或停止任务。'
         }
         if (this.agentState.pendingReview) {
-            return 'Resolve the pending terminal review first, or start a separate session.'
+            return '请先完成待复核的终端操作，或新建会话。'
         }
         if (this.agentState.thread && !['completed', 'failed', 'cancelled'].includes(this.agentState.thread.status)) {
-            return 'Continue this paused task or create a new session before starting another task.'
+            return '请继续当前暂停任务，或新建会话后再发送。'
         }
         if (!profile) {
-            return 'Add a model connection in Tabby Settings → Agent.'
+            return '请先在 Tabby 设置 → 智能体中添加模型连接。'
         }
         if (!isAgentEndpointAllowed(profile.endpoint, profile.allowInsecureHttp)) {
-            return 'Use HTTPS for remote model endpoints or enable Allow remote HTTP (insecure).'
+            return '远程模型地址请使用 HTTPS，或在连接设置中明确允许 HTTP。'
         }
         if (!this.settings.vaultEnabled) {
-            return 'Enable Tabby Vault and save an API key in Tabby Settings → Agent.'
+            return '请启用 Tabby 安全密钥库，并在智能体设置中保存 API 密钥。'
         }
         if (!this.model.trim()) {
-            return 'Enter the model name supported by your endpoint.'
-        }
-        if (!this.prompt.trim()) {
-            return 'Describe the task to enable Start task.'
+            return '请从模型菜单中选择模型，或输入模型 ID。'
         }
         if (this.taskWithContext.length > 4000) {
-            return 'Question and selected context must fit within 4,000 characters.'
-        }
-        if (!this.apiKey) {
-            return 'The API key is loaded from Vault when you send the request.'
+            return '问题和所选上下文总长度不能超过 4,000 个字符。'
         }
         return ''
     }
@@ -1152,11 +1245,11 @@ export class AgentSidebarComponent extends BaseComponent {
     bindCurrentTerminal (): void {
         const terminal = this.currentTerminal
         if (!terminal) {
-            this.bindingMessage = 'Focus a terminal pane before binding.'
+            this.bindingMessage = '请先选中一个终端面板，再进行绑定。'
             return
         }
         if (!terminal.session?.open) {
-            this.bindingMessage = 'This terminal is not connected. Connect it before binding.'
+            this.bindingMessage = '此终端尚未连接，请先连接后再绑定。'
             return
         }
 
@@ -1166,7 +1259,7 @@ export class AgentSidebarComponent extends BaseComponent {
             if (this.agentState.pendingReview) {
                 void this.coordinator.bindRestoredReview(currentBinding, this.hostLabel)
             }
-            this.bindingMessage = 'This terminal is already bound. Enter or edit the host label below.'
+            this.bindingMessage = '此终端已绑定。请在下方填写或修改主机名称。'
             this.focusHostLabel()
             return
         }
@@ -1180,23 +1273,24 @@ export class AgentSidebarComponent extends BaseComponent {
                 }
             }
             this.hostLabel = ''
-            this.bindingMessage = `Bound to ${terminal.displayTitle}. Enter the host label you confirmed in this terminal.`
+            this.bindingMessage = `已绑定到 ${terminal.displayTitle}。请填写你在此终端中确认的主机名称。`
             this.focusHostLabel()
         } else {
-            this.bindingMessage = 'Could not bind this terminal. Check that its session is still connected.'
+            this.bindingMessage = '无法绑定此终端，请确认会话仍处于连接状态。'
         }
     }
 
     clearBinding (): void {
         this.target.clear()
         this.coordinator.clearSelectedBinding()
-        this.bindingMessage = 'Terminal unbound.'
+        this.bindingMessage = '已解除终端绑定。'
     }
 
     async startTask (): Promise<void> {
         if (!this.canStartTask) {
             return
         }
+        this.connectionMessage = ''
         this.startingTask = true
         const sessionId = this.agentState.selectedSessionId
         this.startPendingSessionId = sessionId
@@ -1205,7 +1299,7 @@ export class AgentSidebarComponent extends BaseComponent {
         try {
             await this.flushDraft(sessionId, this.prompt)
             if (this.agentState.selectedSessionId !== sessionId) {
-                this.connectionMessage = 'The selected session changed before the task started. Review the current session and send again.'
+                this.connectionMessage = '任务启动前所选会话已改变。请检查当前会话后重新发送。'
                 return
             }
             await this.coordinator.startTask(task, this.hostLabel, await this.currentModelSettings(), sessionId, replaceLatestTurnId)
@@ -1218,7 +1312,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 this.draftBeforeQuestionEdit = ''
                 this.contextReferences = []
                 await this.coordinator.saveDraft('', sessionId, [], this.composerPreferences)
-                this.draftSaveState = 'Draft saved'
+                this.draftSaveState = '草稿已保存'
             }
         } catch (error) {
             this.connectionMessage = String(error)
@@ -1337,16 +1431,16 @@ export class AgentSidebarComponent extends BaseComponent {
 
     onDraftChanged (draft: string): void {
         const sessionId = this.agentState.selectedSessionId
-        this.draftSaveState = draft ? 'Unsaved draft' : ''
+        this.draftSaveState = draft ? '正在保存草稿…' : ''
         if (this.draftTimer !== null) {
             window.clearTimeout(this.draftTimer)
         }
         this.draftTimer = window.setTimeout(() => {
             this.draftTimer = null
             void this.coordinator.saveDraft(draft, sessionId, this.contextReferences, this.composerPreferences).then(() => {
-                if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = 'Draft saved' }
+                if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = '草稿已保存' }
             }).catch(() => {
-                if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = 'Draft not saved' }
+                if (this.agentState.selectedSessionId === sessionId) { this.draftSaveState = '草稿未保存' }
             })
         }, 300)
     }
@@ -1360,31 +1454,31 @@ export class AgentSidebarComponent extends BaseComponent {
             this.draftTimer = null
         }
         await this.coordinator.saveDraft(draft, requestedSessionId, this.contextReferences, this.composerPreferences)
-        if (this.agentState.selectedSessionId === requestedSessionId) { this.draftSaveState = 'Draft saved' }
+        if (this.agentState.selectedSessionId === requestedSessionId) { this.draftSaveState = '草稿已保存' }
     }
 
     get storageUsageLabel (): string {
         const megabytes = this.agentState.storageUsage.bytes / (1024 * 1024)
-        return `${megabytes.toFixed(1)} MiB of 100 MiB`
+        return `${megabytes.toFixed(1)} / 100 MiB`
     }
 
     storedSessionStatus (session: StoredAgentSession): string {
-        if (!session.thread) { return 'Draft' }
-        if (this.hasUnresolvedAction(session)) { return 'Review required · terminal locked' }
+        if (!session.thread) { return '草稿' }
+        if (this.hasUnresolvedAction(session)) { return '待复核 · 终端已锁定' }
         switch (session.thread.status) {
-            case 'pausedRestart': return 'Paused after restart'
-            case 'waitingApproval': return 'Waiting for approval'
-            case 'waitingReview': return 'Waiting for review'
+            case 'pausedRestart': return '重启后已暂停'
+            case 'waitingApproval': return '等待审批'
+            case 'waitingReview': return '等待复核'
             case 'planning':
             case 'streaming':
             case 'executing':
-            case 'observing': return 'Running'
-            case 'completed': return 'Completed'
-            case 'failed': return 'Failed'
-            case 'cancelled': return 'Stopped'
-            case 'pausedDisconnected': return 'Paused'
+            case 'observing': return '运行中'
+            case 'completed': return '已完成'
+            case 'failed': return '失败'
+            case 'cancelled': return '已停止'
+            case 'pausedDisconnected': return '已暂停'
         }
-        return 'Saved'
+        return '已保存'
     }
 
     isSessionDeletable (session: StoredAgentSession): boolean {
@@ -1396,11 +1490,11 @@ export class AgentSidebarComponent extends BaseComponent {
     }
 
     sessionDeleteReason (session: StoredAgentSession): string {
-        if (session.id === this.agentState.activeTaskSessionId) { return 'Stop the active task first.' }
-        if (session.thread?.status === 'waitingApproval') { return 'Resolve or stop the pending approval first.' }
-        if (session.thread?.status === 'pausedRestart' || session.thread?.status === 'pausedDisconnected') { return 'Continue or finish the paused task first.' }
-        if (this.hasUnresolvedAction(session)) { return 'Review the dispatched terminal action first; its PTY remains locked.' }
-        return 'This session is active and cannot be deleted.'
+        if (session.id === this.agentState.activeTaskSessionId) { return '请先停止当前任务。' }
+        if (session.thread?.status === 'waitingApproval') { return '请先处理待审批的命令，或停止任务。' }
+        if (session.thread?.status === 'pausedRestart' || session.thread?.status === 'pausedDisconnected') { return '请先继续或结束已暂停的任务。' }
+        if (this.hasUnresolvedAction(session)) { return '请先复核已发送的终端操作；其 PTY 仍处于锁定状态。' }
+        return '此会话仍在运行，暂时无法删除。'
     }
 
     beginSessionRename (session: StoredAgentSession): void {
@@ -1437,7 +1531,7 @@ export class AgentSidebarComponent extends BaseComponent {
             this.renameSessionId = null
             this.renameTitle = ''
         } catch (error) {
-            this.renameError = `Could not save title: ${String(error)}`
+            this.renameError = `无法保存会话名称：${String(error)}`
         } finally {
             this.renameSaving = false
         }
@@ -1449,12 +1543,12 @@ export class AgentSidebarComponent extends BaseComponent {
         if (session.id === this.agentState.selectedSessionId) {
             await this.flushDraft()
         }
-        const categories = session.thread ? 'conversation, draft, and activity records' : 'the unsent draft'
+        const categories = session.thread ? '对话、草稿和操作记录' : '尚未发送的草稿'
         const confirmation = await this.platform.showMessageBox({
             type: 'warning',
-            message: `Permanently delete “${session.title}” and ${categories}?`,
-            detail: 'This cannot be undone.',
-            buttons: ['Delete session', 'Cancel'],
+            message: `确定永久删除会话“${session.title}”及其${categories}吗？`,
+            detail: '此操作无法撤销。',
+            buttons: ['删除会话', '取消'],
             defaultId: 1,
             cancelId: 1,
         })
@@ -1481,9 +1575,9 @@ export class AgentSidebarComponent extends BaseComponent {
         const names = sessions.map(session => `• ${session.title}`).join('\n')
         const confirmation = await this.platform.showMessageBox({
             type: 'warning',
-            message: 'Permanently delete these sessions and their conversation, drafts, and activity records?',
-            detail: `${names}\n\nThis cannot be undone.`,
-            buttons: ['Delete selected', 'Cancel'],
+            message: '确定永久删除所选会话及其对话、草稿和操作记录吗？',
+            detail: `${names}\n\n此操作无法撤销。`,
+            buttons: ['删除所选', '取消'],
             defaultId: 1,
             cancelId: 1,
         })
@@ -1522,7 +1616,7 @@ export class AgentSidebarComponent extends BaseComponent {
 
     private async currentModelSettings () {
         const profile = this.selectedConnection
-        if (!profile) { throw new Error('Select a model connection in the Agent composer.') }
+        if (!profile) { throw new Error('请先在智能体输入区选择模型连接。') }
         const snapshot = {
             endpoint: profile.endpoint.trim(),
             model: this.model.trim(),
@@ -1533,13 +1627,13 @@ export class AgentSidebarComponent extends BaseComponent {
             replyLanguage: this.settings.replyLanguage,
         }
         const apiKey = this.apiKey || await this.settings.getApiKey(profile.id)
-        if (!apiKey) { throw new Error('No API key is saved for this connection in Tabby Vault.') }
+        if (!apiKey) { throw new Error('此连接尚未在 Tabby 安全密钥库中保存 API 密钥。') }
         const currentProfile = this.selectedConnection
         if (this.selectedConnectionId !== snapshot.connectionProfileId
             || this.model.trim() !== snapshot.model
             || currentProfile?.endpoint.trim() !== snapshot.endpoint
             || currentProfile.allowInsecureHttp !== snapshot.allowInsecureHttp) {
-            throw new Error('The model selection changed while loading its API key. Review the connection and send again.')
+            throw new Error('加载 API 密钥期间模型配置发生了变化。请检查连接设置后重新发送。')
         }
         this.apiKey = apiKey
         return {

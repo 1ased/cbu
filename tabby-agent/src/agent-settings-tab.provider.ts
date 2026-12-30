@@ -5,7 +5,7 @@ import { AgentSettingsTabComponent } from './agent-settings-tab.component'
 @Injectable()
 export class AgentSettingsTabProvider extends SettingsTabProvider {
     id = 'agent'
-    title = 'Agent'
+    title = '智能体'
     icon = 'robot'
     weight = 20
 

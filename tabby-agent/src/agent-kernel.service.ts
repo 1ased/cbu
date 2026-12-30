@@ -38,7 +38,7 @@ export class AgentKernelService {
 
         const text = response.message.content ?? ''
         if (!this.hasVisibleResponseText(text)) {
-            throw new Error('The model returned no visible answer text. Check the endpoint response format and retry.')
+            throw new Error('模型没有返回可显示的回复内容。请检查接口响应格式后重试。')
         }
         return {
             kind: 'assistantMessage',

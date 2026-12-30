@@ -231,7 +231,7 @@ export class AgentCoordinatorService {
         if (!hasPendingWork && !this.state.storageError) { return }
         try {
             if ([...this.pendingSessionWrites.keys()].some(sessionId => this.deletingSessionIds.has(sessionId))) {
-                throw new Error('Wait for the session deletion to finish before retrying Agent storage.')
+                throw new Error('请等待会话删除完成后，再重试智能体存储操作。')
             }
             for (const sessionId of this.pendingRestoreSaves) {
                 const record = this.state.sessions.find(session => session.id === sessionId)
@@ -385,7 +385,7 @@ export class AgentCoordinatorService {
         if (!draft.trim() && !contextReferences?.length && !thread && !existing) { return }
         const record: StoredAgentSession = {
             id: sessionId,
-            title: existing?.title ?? 'New session',
+            title: existing?.title ?? '新建会话',
             thread,
             draft,
             contextReferences: contextReferences ?? existing?.contextReferences ?? [],
@@ -565,10 +565,10 @@ export class AgentCoordinatorService {
             return
         }
         if (!this.state.storageReady || this.state.storageError) {
-            throw new Error(this.state.storageError ?? 'Agent session storage is not ready.')
+            throw new Error(this.state.storageError ?? '智能体会话存储尚未就绪。')
         }
         if (!isAgentEndpointAllowed(settings.endpoint, settings.allowInsecureHttp) || !settings.model.trim() || !settings.apiKey.trim()) {
-            throw new Error('Configure a valid model endpoint, model name, and API key before continuing this task.')
+            throw new Error('请先配置有效的模型服务地址、模型名称和 API 密钥，再继续任务。')
         }
         const operationGeneration = ++this.taskOperationGeneration
         this.modelSettings = { ...settings }
@@ -684,10 +684,10 @@ export class AgentCoordinatorService {
     ): Promise<void> {
         await this.initialize()
         if (expectedSessionId && expectedSessionId !== this.state.selectedSessionId) {
-            throw new Error('The selected session changed before the task started. Review the current session and send again.')
+            throw new Error('任务启动前所选会话已改变。请检查当前会话后重新发送。')
         }
         if (!this.state.storageReady || this.state.storageError) {
-            throw new Error(this.state.storageError ?? 'Agent session storage is not ready.')
+            throw new Error(this.state.storageError ?? '智能体会话存储尚未就绪。')
         }
         if (this.state.busy || this.state.taskActive || !!this.state.pendingReview
             || (!!this.state.activeTaskSessionId && this.state.activeTaskSessionId !== this.state.selectedSessionId)) {
@@ -704,7 +704,7 @@ export class AgentCoordinatorService {
         const binding = this.target.isValid(candidateBinding) ? candidateBinding : null
         const boundedGoal = goal.trim()
         if (!boundedGoal || boundedGoal.length > MAX_TASK_LENGTH) {
-            throw new Error(`Task text must contain 1 to ${MAX_TASK_LENGTH} characters`)
+            throw new Error(`任务内容长度需为 1 至 ${MAX_TASK_LENGTH} 个字符。`)
         }
         const continuingThread = !replacingLatestQuestion && !!previousThread
             && ['completed', 'failed', 'cancelled'].includes(previousThread.status)
@@ -713,25 +713,25 @@ export class AgentCoordinatorService {
             const latestTurn = previousThread?.turns.at(-1)
             if (!previousThread || !latestQuestion || latestQuestion.type !== 'userMessage'
                 || latestQuestion.turnId !== replaceLatestTurnId || latestTurn?.id !== replaceLatestTurnId) {
-                throw new Error('The latest question changed before the edit was sent. Reload it and try again.')
+                throw new Error('发送前最新问题已改变。请重新载入后再试。')
             }
             if (previousThread.events.some(event => event.turnId === replaceLatestTurnId && event.type === 'commandSent')
                 || this.findUnresolvedAction(previousThread)) {
-                throw new Error('This question contains terminal work that cannot be replaced safely.')
+                throw new Error('此问题已包含终端操作，无法安全替换。')
             }
             if (this.state.activeTaskSessionId !== null
                 || !['completed', 'failed', 'cancelled'].includes(previousThread.status)) {
-                throw new Error('Stop the current response before sending an edited question.')
+                throw new Error('请先停止当前回复，再发送编辑后的问题。')
             }
         }
         if (previousThread && !replacingLatestQuestion && !continuingThread) {
-            throw new Error('This task is paused. Continue it or create a new session before sending another task.')
+            throw new Error('当前任务已暂停。请先继续任务，或新建会话后再发送。')
         }
         const boundedTargetLabel = binding
             ? requestedTargetLabel || ((continuingThread || replacingLatestQuestion) ? previousThread?.targetLabel ?? '' : '')
             : ''
         if (boundedTargetLabel.length > MAX_TARGET_LABEL_LENGTH) {
-            throw new Error('Enter the host label you confirmed in the terminal')
+            throw new Error('请填写你在终端中确认的主机名称。')
         }
 
         this.targetLabel = boundedTargetLabel
@@ -875,7 +875,7 @@ export class AgentCoordinatorService {
             return
         }
         if (!this.storageIsHealthy()) {
-            throw new Error(this.state.storageError ?? 'Agent session storage is not ready.')
+            throw new Error(this.state.storageError ?? '智能体会话存储尚未就绪。')
         }
         const pendingThreadId = pendingThread.id
         try {
@@ -896,7 +896,7 @@ export class AgentCoordinatorService {
         }
         if (!this.storageIsHealthy()) {
             this.store.releaseReservation(pendingThreadId)
-            this.patch({ error: this.state.storageError ?? 'Agent session storage is not ready.' })
+            this.patch({ error: this.state.storageError ?? '智能体会话存储尚未就绪。' })
             return
         }
         if (!this.target.isValid(pending.binding)) {
@@ -1060,11 +1060,11 @@ export class AgentCoordinatorService {
             return
         }
         if (!this.state.storageReady || this.state.storageError) {
-            throw new Error(this.state.storageError ?? 'Agent session storage is not ready.')
+            throw new Error(this.state.storageError ?? '智能体会话存储尚未就绪。')
         }
         if (this.taskState.thread && (this.taskState.thread.status === 'pausedRestart' || !this.modelSettings)) {
             if (!settings || !isAgentEndpointAllowed(settings.endpoint, settings.allowInsecureHttp) || !settings.model.trim() || !settings.apiKey.trim()) {
-                throw new Error('Configure a valid model endpoint, model name, and API key before continuing this task.')
+                throw new Error('请先配置有效的模型服务地址、模型名称和 API 密钥，再继续任务。')
             }
             this.modelSettings = { ...settings }
             this.targetLabel = targetLabel.trim() || (this.taskState.thread.targetLabel ?? '')
@@ -1121,7 +1121,7 @@ export class AgentCoordinatorService {
             return
         }
         if (!binding) {
-            throw new Error('Rebind the terminal with the pending review before ending this task.')
+            throw new Error('请重新绑定待复核操作对应的终端，再结束此任务。')
         }
 
         const reviewKey = this.reviewLockKey(threadId, review.id)
@@ -1187,38 +1187,38 @@ export class AgentCoordinatorService {
     ): Promise<{ text: string, turnId: string }> {
         await this.initialize()
         if (!expectedSessionId || expectedSessionId !== this.state.selectedSessionId) {
-            throw new Error('The selected session changed before the question could be edited.')
+            throw new Error('编辑问题前，所选会话已发生变化。')
         }
         const thread = this.state.thread
         const latestQuestion = thread?.events.filter(event => event.type === 'userMessage').at(-1)
         const latestTurn = thread?.turns.at(-1)
         if (!thread || !latestQuestion || latestQuestion.id !== messageId || latestQuestion.type !== 'userMessage'
             || latestQuestion.turnId !== latestTurn?.id) {
-            throw new Error('Only the latest question in this session can be edited.')
+                throw new Error('只能编辑当前会话中的最新问题。')
         }
         if (thread.events.some(event => event.turnId === latestQuestion.turnId && event.type === 'commandSent')) {
-            throw new Error('This question already dispatched a terminal command and cannot be edited, to avoid repeating it.')
+                throw new Error('此问题已向终端发送命令。为避免重复执行，不能编辑。')
         }
         if (this.findUnresolvedAction(thread) ?? this.state.pendingReview) {
-            throw new Error('Resolve the pending terminal review before editing this question.')
+                throw new Error('请先完成待复核的终端操作，再编辑此问题。')
         }
         if (this.state.activeTaskSessionId) {
             if (this.state.activeTaskSessionId !== thread.id
                 || !['planning', 'streaming', 'waitingApproval'].includes(thread.status)
                 || this.terminalActionInFlight) {
-                throw new Error('Wait for the current terminal action to finish before editing this question.')
+                throw new Error('请等待当前终端操作完成后，再编辑此问题。')
             }
             this.stop()
         } else if (this.state.busy || this.state.taskActive
             || !['completed', 'failed', 'cancelled'].includes(thread.status)) {
-            throw new Error('This task cannot be edited in its current state.')
+            throw new Error('当前任务状态下不能编辑此问题。')
         }
         return { text: latestQuestion.text, turnId: latestQuestion.turnId }
     }
 
     private async requestNextStep (): Promise<void> {
         if (!this.state.storageReady || this.state.storageError) {
-            this.patch({ busy: false, error: this.state.storageError ?? 'Agent session storage is not ready.' })
+            this.patch({ busy: false, error: this.state.storageError ?? '智能体会话存储尚未就绪。' })
             return
         }
         if (this.approvedActions >= MAX_APPROVED_ACTIONS_PER_TASK) {
@@ -1294,14 +1294,14 @@ export class AgentCoordinatorService {
             if (step.kind === 'toolRequest') {
                 const routedTool = this.toolRouter.route(step.calls, availableTools)
                 if (routedTool.kind !== 'terminalStep') {
-                    throw new Error('The model returned a tool request without an available route')
+                    throw new Error('模型请求了当前不可用的工具路径。')
                 }
                 if (!binding || !terminalAvailable || !this.target.isValid(binding)) {
-                    throw new Error('The bound terminal changed while the model was responding')
+                    throw new Error('模型回复期间，绑定的终端会话发生了变化。')
                 }
                 this.terminalAdapter.validateProposal(routedTool.id, routedTool.command)
                 if (this.taskState.thread && hasAgentTaskAction(this.taskState.thread, routedTool.id)) {
-                    throw new Error('The model reused a terminal action ID. Retry the model request to obtain a new action ID.')
+                    throw new Error('模型重复使用了终端操作 ID。请重试请求以生成新的操作 ID。')
                 }
                 const pending: AgentPendingApproval = {
                     id: routedTool.id,
@@ -1638,7 +1638,7 @@ export class AgentCoordinatorService {
         let pendingRecord = record
         while (true) {
             if (this.deletingSessionIds.has(record.id)) {
-                throw new Error('This Agent session is being deleted and cannot be saved.')
+                throw new Error('此智能体会话正在删除，无法保存。')
             }
             this.pendingSessionWrites.set(record.id, pendingRecord)
             const usage = await this.store.save(pendingRecord)
@@ -1650,7 +1650,7 @@ export class AgentCoordinatorService {
             }
             if (!latestPendingRecord) {
                 if (this.deletingSessionIds.has(record.id)) {
-                    throw new Error('This Agent session is being deleted and cannot be saved.')
+                throw new Error('此智能体会话正在删除，无法保存。')
                 }
                 return { usage, savedRecord: pendingRecord }
             }
@@ -1672,7 +1672,7 @@ export class AgentCoordinatorService {
 
     private storageErrorAfterPendingWrites (): string|null {
         return this.pendingSessionWrites.size || this.pendingRestoreSaves.size || this.pendingLastViewed
-            ? this.state.storageError ?? 'Some Agent session changes are still unsaved. Retry storage before continuing.'
+            ? this.state.storageError ?? '部分会话更改尚未保存。请重试存储操作后再继续。'
             : null
     }
 

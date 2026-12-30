@@ -12,77 +12,77 @@ import { AgentCoordinatorService } from './coordinator.service'
     selector: 'tabby-agent-settings',
     template: `
         <div class="agent-settings-page" *ngIf="ready; else loading">
-            <h2>Agent</h2>
-            <p class="text-muted">Connections and Agent behavior. API keys are stored in Tabby Vault.</p>
+            <h2>智能体设置</h2>
+            <p class="text-muted">管理模型连接、回复语言和智能体行为。API 密钥仅保存在 Tabby 的安全密钥库中。</p>
             <div class="agent-settings-tabs" role="tablist">
-                <button type="button" class="btn btn-sm" [class.btn-primary]="section === 'connections'" [class.btn-outline-secondary]="section !== 'connections'" (click)="selectSection('connections')">Model connections</button>
-                <button type="button" class="btn btn-sm" [class.btn-primary]="section === 'behavior'" [class.btn-outline-secondary]="section !== 'behavior'" (click)="selectSection('behavior')">Agent behavior</button>
-                <button type="button" class="btn btn-sm" [class.btn-primary]="section === 'skills'" [class.btn-outline-secondary]="section !== 'skills'" (click)="selectSection('skills')">Skills</button>
+                <button type="button" class="btn btn-sm" [class.btn-primary]="section === 'connections'" [class.btn-outline-secondary]="section !== 'connections'" (click)="selectSection('connections')">模型连接</button>
+                <button type="button" class="btn btn-sm" [class.btn-primary]="section === 'behavior'" [class.btn-outline-secondary]="section !== 'behavior'" (click)="selectSection('behavior')">智能体行为</button>
+                <button type="button" class="btn btn-sm" [class.btn-primary]="section === 'skills'" [class.btn-outline-secondary]="section !== 'skills'" (click)="selectSection('skills')">技能</button>
             </div>
 
             <section *ngIf="section === 'connections'" class="agent-settings-section">
                 <div class="agent-connection-list">
                     <button class="agent-connection-item" *ngFor="let item of profiles" type="button" [disabled]="busy" [class.selected]="item.id === selectedId" (click)="selectProfile(item.id)">
-                        <strong>{{ item.name || 'Unnamed connection' }}</strong>
-                        <small>{{ item.model || 'No default model' }}</small>
+                        <strong>{{ connectionName(item) || '未命名连接' }}</strong>
+                        <small>{{ item.model || '未设置默认模型' }}</small>
                     </button>
-                    <button class="btn btn-sm btn-outline-primary" type="button" (click)="addProfile()" [disabled]="busy">Add connection</button>
+                    <button class="btn btn-sm btn-outline-primary" type="button" (click)="addProfile()" [disabled]="busy">添加连接</button>
                 </div>
                 <div class="agent-connection-editor" *ngIf="selectedProfile as profile">
-                    <label>Connection name<input class="form-control" [(ngModel)]="profile.name" maxlength="80" [disabled]="busy"></label>
-                    <label>OpenAI-compatible endpoint<input class="form-control" [(ngModel)]="profile.endpoint" placeholder="https://api.openai.com/v1" [disabled]="busy"></label>
-                    <label class="form-check"><input class="form-check-input" type="checkbox" [(ngModel)]="profile.allowInsecureHttp" [disabled]="busy"><span class="form-check-label">Allow remote HTTP (insecure)</span></label>
-                    <div class="alert alert-warning py-2" *ngIf="profile.allowInsecureHttp">Requests and API keys may be sent without encryption.</div>
-                    <label>Default model<input class="form-control" [(ngModel)]="profile.model" list="agent-model-options" placeholder="Enter a model ID manually" [disabled]="busy"></label>
+                    <label>连接名称<input class="form-control" [(ngModel)]="profile.name" maxlength="80" [disabled]="busy"></label>
+                    <label>OpenAI 兼容接口地址<input class="form-control" [(ngModel)]="profile.endpoint" placeholder="https://api.openai.com/v1" [disabled]="busy"></label>
+                    <label class="form-check"><input class="form-check-input" type="checkbox" [(ngModel)]="profile.allowInsecureHttp" [disabled]="busy"><span class="form-check-label">允许远程 HTTP（不安全）</span></label>
+                    <div class="alert alert-warning py-2" *ngIf="profile.allowInsecureHttp">请求和 API 密钥可能以未加密的方式传输。</div>
+                    <label>默认模型<input class="form-control" [(ngModel)]="profile.model" list="agent-model-options" placeholder="手动输入模型 ID" [disabled]="busy"></label>
                     <datalist id="agent-model-options"><option *ngFor="let item of profile.models" [value]="item.id"></option></datalist>
                     <div class="agent-settings-actions">
-                        <button class="btn btn-sm btn-outline-secondary" type="button" (click)="fetchModelList()" [disabled]="busy">Get model list</button>
-                        <button class="btn btn-sm btn-outline-secondary" type="button" (click)="testConnection()" [disabled]="busy">Test connection</button>
-                        <button class="btn btn-sm btn-primary" type="button" (click)="saveProfiles()" [disabled]="busy">Save connection</button>
-                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="deleteProfile()" [disabled]="busy || profiles.length <= 1 || connectionInUse(profile.id)">Delete</button>
+                        <button class="btn btn-sm btn-outline-secondary" type="button" (click)="fetchModelList()" [disabled]="busy">获取模型列表</button>
+                        <button class="btn btn-sm btn-outline-secondary" type="button" (click)="testConnection()" [disabled]="busy">测试连接</button>
+                        <button class="btn btn-sm btn-primary" type="button" (click)="saveProfiles()" [disabled]="busy">保存连接</button>
+                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="deleteProfile()" [disabled]="busy || profiles.length <= 1 || connectionInUse(profile.id)">删除</button>
                     </div>
-                    <small class="text-muted" *ngIf="connectionInUse(profile.id)">A saved session uses this connection; it cannot be deleted.</small>
+                    <small class="text-muted" *ngIf="connectionInUse(profile.id)">已有会话正在使用此连接，暂时不能删除。</small>
 
                     <hr>
-                    <label>API key<input class="form-control" type="password" autocomplete="new-password" [(ngModel)]="apiKeyInput" placeholder="Saved in Vault"></label>
+                    <label>API 密钥<input class="form-control" type="password" autocomplete="new-password" [(ngModel)]="apiKeyInput" placeholder="保存在安全密钥库中"></label>
                     <div class="agent-settings-actions">
-                        <button class="btn btn-sm btn-primary" type="button" (click)="saveApiKey()" [disabled]="busy || !vault.isEnabled() || !apiKeyInput">Save key to Vault</button>
-                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="removeApiKey()" [disabled]="busy || !vault.isEnabled()">Remove key</button>
+                        <button class="btn btn-sm btn-primary" type="button" (click)="saveApiKey()" [disabled]="busy || !vault.isEnabled() || !apiKeyInput">保存密钥</button>
+                        <button class="btn btn-sm btn-outline-danger" type="button" (click)="removeApiKey()" [disabled]="busy || !vault.isEnabled()">删除密钥</button>
                     </div>
-                    <p class="text-muted mb-1">{{ message || (vault.isEnabled() ? 'Saved keys remain in Vault and are never loaded back into this form. Enter a new value to replace the saved key.' : 'Enable Vault in Tabby settings to save API keys.') }}</p>
+                    <p class="text-muted mb-1">{{ message || (vault.isEnabled() ? '已保存的密钥只保留在安全密钥库中，不会重新显示在输入框里。输入新值即可替换。' : '请先在 Tabby 设置中启用安全密钥库，再保存 API 密钥。') }}</p>
                     <ul class="agent-model-list" *ngIf="modelChoices.length">
-                        <li *ngFor="let item of modelChoices"><button type="button" (click)="selectModel(item)" [disabled]="busy">{{ item.id }} <span *ngIf="item.supportsReasoningEffort">· reasoning effort supported</span></button></li>
+                        <li *ngFor="let item of modelChoices"><button type="button" (click)="selectModel(item)" [disabled]="busy">{{ item.id }} <span *ngIf="item.supportsReasoningEffort">· 支持推理强度</span></button></li>
                     </ul>
                 </div>
             </section>
 
             <section *ngIf="section === 'behavior'" class="agent-settings-section">
-                <label>Default connection
+                <label>默认连接
                     <select class="form-select" [(ngModel)]="behavior.defaultConnectionId" (ngModelChange)="saveBehavior()">
-                        <option *ngFor="let item of profiles" [ngValue]="item.id">{{ item.name }}</option>
+                    <option *ngFor="let item of profiles" [ngValue]="item.id">{{ connectionName(item) }}</option>
                     </select>
                 </label>
-                <label *ngIf="defaultReasoningSupported">Default reasoning effort
+                <label *ngIf="defaultReasoningSupported">默认推理强度
                     <select class="form-select" [(ngModel)]="behavior.defaultReasoningEffort" (ngModelChange)="saveBehavior()">
-                        <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="very_high">Very High</option>
+                        <option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="very_high">极高</option>
                     </select>
                 </label>
-                <p class="text-muted" *ngIf="!defaultReasoningSupported">Reasoning effort is available after the default model is explicitly marked as supporting it by the model endpoint.</p>
-                <label>Reply language
+                <p class="text-muted" *ngIf="!defaultReasoningSupported">模型接口明确标记支持推理强度后，才会显示此选项。</p>
+                <label>回复语言
                     <select class="form-select" [(ngModel)]="behavior.replyLanguage" (ngModelChange)="saveBehavior()">
-                        <option value="auto">Follow Tabby language</option><option value="zh-CN">简体中文</option><option value="en">English</option>
+                        <option value="auto">跟随 Tabby 界面语言</option><option value="zh-CN">简体中文</option><option value="en">English</option>
                     </select>
                 </label>
-                <p class="text-muted">A direct language request in a message takes precedence. Code, commands, filenames, quotes, and terminal output keep their original language.</p>
-                <p class="text-muted">A session remembers its model and reasoning selection. New sessions use these defaults; a running task keeps the settings it started with.</p>
+                <p class="text-muted">如果你在消息中指定回复语言，将优先遵循该要求。代码、命令、文件名、引用内容和终端输出保留原语言。</p>
+                <p class="text-muted">每个会话会记住所选模型和推理强度；新会话使用默认值，正在运行的任务沿用启动时的设置。</p>
             </section>
 
             <section *ngIf="section === 'skills'" class="agent-settings-section">
-                <p>Skills management is planned for a later Stage 3 milestone.</p>
+                <p>技能管理将在第三阶段后续里程碑中开放。</p>
             </section>
             <div class="alert alert-danger" *ngIf="error" role="alert">{{ error }}</div>
         </div>
-        <ng-template #loading><div class="p-3">Loading Agent settings…</div></ng-template>
+        <ng-template #loading><div class="p-3">正在加载智能体设置…</div></ng-template>
     `,
     styles: [`
         .agent-settings-page { padding: 20px; max-width: 900px; }
@@ -134,13 +134,17 @@ export class AgentSettingsTabComponent extends BaseComponent {
             this.selectedId = this.profiles[0]?.id ?? null
             this.ready = true
         } catch {
-            this.error = 'Could not load Agent settings.'
+            this.error = '无法加载智能体设置。'
             this.ready = true
         }
     }
 
     get selectedProfile (): AgentConnectionProfile|null {
         return this.profiles.find(profile => profile.id === this.selectedId) ?? null
+    }
+
+    connectionName (profile: AgentConnectionProfile): string {
+        return profile.name === 'Default connection' ? '默认连接' : profile.name
     }
 
     selectSection (section: 'connections'|'behavior'|'skills'): void {
@@ -163,7 +167,7 @@ export class AgentSettingsTabComponent extends BaseComponent {
 
     addProfile (): void {
         const id = `connection-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-        this.profiles.push({ id, name: `Connection ${this.profiles.length + 1}`, endpoint: 'https://api.openai.com/v1', model: '', allowInsecureHttp: false, models: [] })
+        this.profiles.push({ id, name: `连接 ${this.profiles.length + 1}`, endpoint: 'https://api.openai.com/v1', model: '', allowInsecureHttp: false, models: [] })
         this.selectedId = id
         this.apiKeyInput = ''
         this.modelChoices = []
@@ -173,9 +177,9 @@ export class AgentSettingsTabComponent extends BaseComponent {
         try {
             await this.settings.saveProfiles(this.profiles)
             this.error = ''
-            this.message = 'Connection saved.'
+            this.message = '连接已保存。'
         } catch {
-            this.error = 'Could not save the connection.'
+            this.error = '无法保存连接。'
         }
     }
 
@@ -184,7 +188,7 @@ export class AgentSettingsTabComponent extends BaseComponent {
             await this.settings.saveBehavior(this.behavior)
             this.error = ''
         } catch {
-            this.error = 'Could not save Agent behavior.'
+            this.error = '无法保存智能体行为设置。'
         }
     }
 
@@ -196,10 +200,10 @@ export class AgentSettingsTabComponent extends BaseComponent {
             this.modelChoices = await this.settings.fetchModels(profile)
             profile.models = this.modelChoices
             await this.settings.saveProfiles(this.profiles)
-            this.message = `Found ${this.modelChoices.length} model${this.modelChoices.length === 1 ? '' : 's'}.`
+            this.message = `已找到 ${this.modelChoices.length} 个模型。`
             this.error = ''
         } catch (error) {
-            this.error = error instanceof Error ? error.message : 'Could not fetch models.'
+            this.error = error instanceof Error ? error.message : '无法获取模型列表。'
         } finally {
             this.busy = false
         }
@@ -211,10 +215,10 @@ export class AgentSettingsTabComponent extends BaseComponent {
         this.busy = true
         try {
             await this.settings.fetchModels(profile)
-            this.message = 'Connection succeeded.'
+            this.message = '连接成功。'
             this.error = ''
         } catch (error) {
-            this.error = error instanceof Error ? error.message : 'Connection failed.'
+            this.error = error instanceof Error ? error.message : '连接失败。'
         } finally {
             this.busy = false
         }
@@ -226,10 +230,10 @@ export class AgentSettingsTabComponent extends BaseComponent {
         profile.model = choice.id
         try {
             await this.settings.saveProfiles(this.profiles)
-            this.message = `Default model set to ${choice.id}.`
+            this.message = `默认模型已设为 ${choice.id}。`
             this.error = ''
         } catch {
-            this.error = 'Could not save the selected model.'
+            this.error = '无法保存所选模型。'
         }
     }
 
@@ -242,11 +246,11 @@ export class AgentSettingsTabComponent extends BaseComponent {
             await this.settings.saveApiKey(selectedId, value)
             if (this.selectedId === selectedId) {
                 this.apiKeyInput = ''
-                this.message = 'API key saved in Vault. Its value is not displayed.'
+            this.message = 'API 密钥已保存到安全密钥库；密钥内容不会显示。'
             }
             this.error = ''
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'Could not save the API key.'
+            const message = error instanceof Error ? error.message : '无法保存 API 密钥。'
             this.error = value ? message.split(value).join('[REDACTED]') : message
         } finally {
             this.busy = false
@@ -260,10 +264,10 @@ export class AgentSettingsTabComponent extends BaseComponent {
         try {
             await this.settings.removeApiKey(selectedId)
             if (this.selectedId === selectedId) { this.apiKeyInput = '' }
-            this.message = 'API key removed from Vault.'
+            this.message = 'API 密钥已从安全密钥库中删除。'
             this.error = ''
         } catch {
-            this.error = 'Could not remove the API key from Vault.'
+            this.error = '无法从安全密钥库中删除 API 密钥。'
         } finally {
             this.busy = false
         }
@@ -281,9 +285,9 @@ export class AgentSettingsTabComponent extends BaseComponent {
         if (!profile || this.profiles.length <= 1 || this.connectionInUse(profile.id)) { return }
         const confirmation = await this.platform.showMessageBox({
             type: 'warning',
-            message: `Delete the “${profile.name}” model connection?`,
-            detail: 'Its API key will also be removed from Tabby Vault.',
-            buttons: ['Delete connection', 'Cancel'],
+            message: `确定删除模型连接“${profile.name}”吗？`,
+            detail: '该连接对应的 API 密钥也会从 Tabby 安全密钥库中删除。',
+            buttons: ['删除连接', '取消'],
             defaultId: 1,
             cancelId: 1,
         })
@@ -299,10 +303,10 @@ export class AgentSettingsTabComponent extends BaseComponent {
             this.modelChoices = []
             this.error = ''
             this.message = keyRemoved
-                ? 'Connection deleted.'
-                : 'Connection deleted, but its API key may still remain in Vault.'
+                ? '连接已删除。'
+                : '连接已删除，但对应的 API 密钥可能仍保留在安全密钥库中。'
         } catch {
-            this.error = 'Could not save the updated connection list.'
+            this.error = '无法保存更新后的连接列表。'
         } finally {
             this.busy = false
         }

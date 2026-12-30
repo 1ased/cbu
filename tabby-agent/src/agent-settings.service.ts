@@ -96,7 +96,7 @@ export class AgentSettingsService {
         const legacy = agent.model ?? {}
         const profile: AgentConnectionProfile = {
             id: LEGACY_AGENT_CONNECTION_ID,
-            name: 'Default connection',
+            name: '默认连接',
             endpoint: legacy.endpoint || 'https://api.openai.com/v1',
             model: legacy.model || '',
             allowInsecureHttp: legacy.allowInsecureHttp ?? false,
@@ -174,9 +174,9 @@ export class AgentSettingsService {
     }
 
     async saveApiKey (profileId: string, value: string): Promise<void> {
-        if (!this.vault.isEnabled()) { throw new Error('Enable Tabby Vault before saving an API key.') }
+        if (!this.vault.isEnabled()) { throw new Error('请先启用 Tabby 安全密钥库，再保存 API 密钥。') }
         const key = value.trim()
-        if (!key) { throw new Error('Enter an API key first.') }
+        if (!key) { throw new Error('请先输入 API 密钥。') }
         await this.vault.addSecret({
             type: AGENT_API_KEY_SECRET_TYPE,
             key: { id: this.vaultKeyId(profileId), description: 'Tabby Agent connection API key' },
@@ -192,21 +192,21 @@ export class AgentSettingsService {
 
     async fetchModels (profile: AgentConnectionProfile): Promise<AgentModelChoice[]> {
         const apiKey = await this.getApiKey(profile.id)
-        if (!apiKey) { throw new Error('Save this connection API key in Vault before fetching models.') }
+        if (!apiKey) { throw new Error('请先将此连接的 API 密钥保存到安全密钥库，再获取模型列表。') }
         const endpoint = profile.endpoint.trim().replace(/\/+$/, '')
         if (!isAgentEndpointAllowed(endpoint, profile.allowInsecureHttp)) {
-            throw new Error('Use HTTPS for remote endpoints, or explicitly allow insecure HTTP in Agent settings.')
+            throw new Error('远程模型地址请使用 HTTPS，或在智能体连接设置中明确允许不安全的 HTTP。')
         }
         const response = await fetch(endpoint.endsWith('/models') ? endpoint : `${endpoint}/models`, {
             headers: { Authorization: `Bearer ${apiKey}` },
         }).catch(() => {
-            throw new Error('Could not connect to the model endpoint.')
+            throw new Error('无法连接到模型服务。')
         })
         if (!response.ok) {
-            throw new Error(`Model endpoint returned HTTP ${response.status} while listing models.`)
+            throw new Error(`获取模型列表失败，服务返回 HTTP ${response.status}。`)
         }
         const body = await response.json().catch(() => null)
-        if (!Array.isArray(body?.data)) { throw new Error('Model endpoint returned an invalid model list.') }
+        if (!Array.isArray(body?.data)) { throw new Error('模型服务返回的列表格式无效。') }
         return body.data.flatMap((item: any) => {
             if (!item || typeof item.id !== 'string' || !item.id.trim()) { return [] }
             const capabilities = Array.isArray(item.capabilities) ? item.capabilities : []
