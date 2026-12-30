@@ -103,11 +103,11 @@ export class AgentSettingsService {
             models: [],
         }
         agent.connections = [profile]
-        agent.behavior = {
+        this.writeBehavior({
             defaultConnectionId: profile.id,
             defaultReasoningEffort: 'medium',
             replyLanguage: 'auto',
-        }
+        })
         await this.config.save()
         this.changes.next(this.profiles)
     }
@@ -124,29 +124,29 @@ export class AgentSettingsService {
     }
 
     async saveBehavior (behavior: AgentBehaviorSettings): Promise<void> {
-        this.config.store.agent.behavior = { ...behavior }
+        this.writeBehavior(behavior)
         await this.config.save()
         this.changes.next(this.profiles)
     }
 
     async deleteProfile (profileId: string, fallbackDefaultId: string|null): Promise<boolean> {
         const previousProfiles = this.config.store.agent.connections
-        const previousBehavior = this.config.store.agent.behavior
+        const previousBehavior = this.behavior
         const profiles = this.profiles
         if (!profiles.some(profile => profile.id === profileId)) { return true }
 
         this.config.store.agent.connections = profiles.filter(profile => profile.id !== profileId)
-        this.config.store.agent.behavior = {
+        this.writeBehavior({
             ...this.behavior,
             defaultConnectionId: this.behavior.defaultConnectionId === profileId
                 ? fallbackDefaultId
                 : this.behavior.defaultConnectionId,
-        }
+        })
         try {
             await this.config.save()
         } catch (error) {
             this.config.store.agent.connections = previousProfiles
-            this.config.store.agent.behavior = previousBehavior
+            this.writeBehavior(previousBehavior)
             throw error
         }
         this.changes.next(this.profiles)
@@ -226,5 +226,12 @@ export class AgentSettingsService {
 
     private normalizeReasoning (value: unknown): AgentReasoningEffort {
         return value === 'low' || value === 'high' || value === 'very_high' ? value : 'medium'
+    }
+
+    private writeBehavior (behavior: AgentBehaviorSettings): void {
+        const target = this.config.store.agent.behavior
+        target.defaultConnectionId = behavior.defaultConnectionId
+        target.defaultReasoningEffort = behavior.defaultReasoningEffort
+        target.replyLanguage = behavior.replyLanguage
     }
 }
