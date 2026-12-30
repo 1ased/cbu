@@ -25,7 +25,7 @@ test('projects thread messages and lifecycle changes in event order', () => {
     assert.equal(items[0].title, '任务已开始')
     assert.equal(items[1].kind, 'user')
     assert.equal(items[2].text, 'I will check the host.')
-    assert.equal(items[3].title, 'Status: waitingApproval')
+    assert.equal(items[3].title, '状态：等待审批')
 })
 
 test('shows proposed and sent commands with bounded terminal observations', () => {
@@ -50,8 +50,8 @@ test('shows proposed and sent commands with bounded terminal observations', () =
 
     assert.equal(items[0].title, '向 app server 提议命令')
     assert.equal(items[0].command, 'hostname')
-    assert.equal(items[1].title, 'Command sent to terminal')
-    assert.equal(items[2].title, 'Terminal result: unknown')
+    assert.equal(items[1].title, '已向终端发送命令')
+    assert.equal(items[2].title, '终端结果：未知')
     assert.equal(items[2].snapshot, 'app-host-1')
 })
 
