@@ -545,7 +545,7 @@ export class AgentSidebarComponent extends BaseComponent {
                 this.editingTurnId = null
                 this.prompt = state.sessions.find(session => session.id === state.selectedSessionId)?.draft ?? ''
                 this.closeContextMenu()
-                void this.loadComposerState(state.selectedSessionId)
+                this.loadComposerState(state.selectedSessionId)
                 this.draftSaveState = this.prompt ? 'Draft saved' : ''
                 if (!this.activeTaskElsewhere) {
                     this.hostLabel = state.sessions.find(session => session.id === state.selectedSessionId)?.thread?.targetLabel ?? ''
@@ -556,16 +556,7 @@ export class AgentSidebarComponent extends BaseComponent {
             this.clockNow = Date.now()
         }))
         this.watchFocusedPane()
-        void this.settings.initialize().then(async () => {
-            this.connectionProfiles = this.settings.profiles.map(profile => ({ ...profile, models: [...(profile.models ?? [])] }))
-            await this.loadComposerState(this.agentState.selectedSessionId)
-            return this.coordinator.initialize()
-        }).then(async () => {
-            const selectedSessionIsSaved = this.agentState.sessions.some(session => session.id === this.agentState.selectedSessionId)
-            if (this.agentState.storageReady && selectedSessionIsSaved) {
-                await this.coordinator.createNewSession()
-            }
-        }).catch(error => {
+        void this.initializeAgentSettings().catch(error => {
             this.connectionMessage = String(error)
         })
     }
@@ -615,14 +606,27 @@ export class AgentSidebarComponent extends BaseComponent {
         }
     }
 
+    private async initializeAgentSettings (): Promise<void> {
+        await this.settings.initialize()
+        this.connectionProfiles = this.settings.profiles.map(profile => ({ ...profile, models: [...profile.models] }))
+        this.loadComposerState(this.agentState.selectedSessionId)
+        await this.coordinator.initialize()
+        const selectedSessionIsSaved = this.agentState.sessions.some(session => session.id === this.agentState.selectedSessionId)
+        if (this.agentState.storageReady && selectedSessionIsSaved) {
+            await this.coordinator.createNewSession()
+        }
+    }
+
     private loadComposerState (sessionId: string|null): void {
         const session = this.agentState.sessions.find(item => item.id === sessionId)
         const behavior = this.settings.behavior
-        const selectedConnectionId = session?.connectionProfileId ?? behavior.defaultConnectionId ?? this.connectionProfiles[0]?.id ?? null
+        const firstProfileId = this.connectionProfiles.length ? this.connectionProfiles[0].id : null
+        const selectedConnectionId = session?.connectionProfileId ?? behavior.defaultConnectionId ?? firstProfileId
         const profile = this.settings.profile(selectedConnectionId)
-        this.selectedConnectionId = profile?.id ?? this.connectionProfiles[0]?.id ?? null
+        this.selectedConnectionId = profile ? profile.id : firstProfileId
         this.modelChoices = profile?.models ?? []
-        this.model = session?.modelSelection || profile?.model || ''
+        this.model = session?.modelSelection ?? ''
+        if (!this.model) { this.model = profile?.model ?? '' }
         this.reasoningEffort = session?.reasoningEffort ?? behavior.defaultReasoningEffort
         this.contextReferences = (session?.contextReferences ?? []).map(reference => ({ ...reference }))
         this.apiKey = ''
@@ -959,7 +963,7 @@ export class AgentSidebarComponent extends BaseComponent {
             y: Math.min(event.clientY, window.innerHeight - 100),
             source: 'transcript',
             selection: selection.slice(0, 4000),
-            label: (event.target as Element)?.closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) || 'Conversation selection',
+            label: (event.target as Element).closest('.agent-timeline-item')?.querySelector('.agent-message-text, .agent-markdown')?.textContent?.trim().slice(0, 48) || 'Conversation selection',
         }
     }
 
