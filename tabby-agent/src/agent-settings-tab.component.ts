@@ -129,7 +129,7 @@ export class AgentSettingsTabComponent extends BaseComponent {
         try {
             await this.settings.initialize()
             await this.coordinator.initialize()
-            this.profiles = this.settings.profiles.map(profile => ({ ...profile, models: [...(profile.models ?? [])] }))
+            this.profiles = this.settings.profiles.map(profile => ({ ...profile, models: [...profile.models] }))
             this.behavior = this.settings.behavior
             this.selectedId = this.profiles[0]?.id ?? null
             this.ready = true
@@ -150,7 +150,7 @@ export class AgentSettingsTabComponent extends BaseComponent {
 
     get defaultReasoningSupported (): boolean {
         const profile = this.profiles.find(item => item.id === this.behavior.defaultConnectionId)
-        return !!profile && (profile.models ?? []).some(model => model.id === profile.model && model.supportsReasoningEffort)
+        return !!profile && profile.models.some(model => model.id === profile.model && model.supportsReasoningEffort)
     }
 
     selectProfile (id: string): void {
@@ -292,7 +292,7 @@ export class AgentSettingsTabComponent extends BaseComponent {
         try {
             const fallbackId = this.profiles.find(item => item.id !== profile.id)?.id ?? null
             const keyRemoved = await this.settings.deleteProfile(profile.id, fallbackId)
-            this.profiles = this.settings.profiles.map(item => ({ ...item, models: [...(item.models ?? [])] }))
+            this.profiles = this.settings.profiles.map(item => ({ ...item, models: [...item.models] }))
             this.behavior = this.settings.behavior
             this.selectedId = this.profiles[0]?.id ?? null
             this.apiKeyInput = ''

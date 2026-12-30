@@ -117,7 +117,7 @@ export class AgentSettingsService {
             ...profile,
             endpoint: profile.endpoint.trim().replace(/\/+$/, ''),
             model: profile.model.trim(),
-            models: (profile.models ?? []).slice(0, 500),
+            models: profile.models.slice(0, 500),
         }))
         await this.config.save()
         this.changes.next(this.profiles)
@@ -197,14 +197,11 @@ export class AgentSettingsService {
         if (!isAgentEndpointAllowed(endpoint, profile.allowInsecureHttp)) {
             throw new Error('Use HTTPS for remote endpoints, or explicitly allow insecure HTTP in Agent settings.')
         }
-        let response: Response
-        try {
-            response = await fetch(endpoint.endsWith('/models') ? endpoint : `${endpoint}/models`, {
-                headers: { Authorization: `Bearer ${apiKey}` },
-            })
-        } catch {
+        const response = await fetch(endpoint.endsWith('/models') ? endpoint : `${endpoint}/models`, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        }).catch(() => {
             throw new Error('Could not connect to the model endpoint.')
-        }
+        })
         if (!response.ok) {
             throw new Error(`Model endpoint returned HTTP ${response.status} while listing models.`)
         }

@@ -272,6 +272,7 @@ export class AgentSessionStoreService {
 
     private sanitizeSession (session: StoredAgentSession): StoredAgentSession {
         const thread = session.thread ? this.sanitizeValue(session.thread) as AgentTaskThread : null
+        const contextReferences: unknown = session.contextReferences
         return {
             // IDs are structural references used to join turns, events and tool results.
             // Redact user-visible content, never mutate those references.
@@ -279,8 +280,10 @@ export class AgentSessionStoreService {
             title: this.redactCredentialLikeText(session.title),
             thread,
             draft: this.redactCredentialLikeText(session.draft).slice(0, 4000),
-            contextReferences: (session.contextReferences ?? []).slice(0, 20).flatMap(reference => {
-                if (!reference || typeof reference.id !== 'string' || typeof reference.text !== 'string') { return [] }
+            contextReferences: (Array.isArray(contextReferences) ? contextReferences : []).slice(0, 20).flatMap(value => {
+                if (!value || typeof value !== 'object') { return [] }
+                const reference = value as Partial<AgentContextReference>
+                if (typeof reference.id !== 'string' || typeof reference.text !== 'string') { return [] }
                 return [{
                     id: reference.id.slice(0, 100),
                     source: this.redactCredentialLikeText(String(reference.source ?? '')).slice(0, 160),

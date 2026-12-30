@@ -465,6 +465,7 @@ export class AgentSidebarComponent extends BaseComponent {
     contextMenu: { visible: boolean, x: number, y: number, source: 'transcript'|'composer', selection: string, label: string } = {
         visible: false, x: 0, y: 0, source: 'transcript', selection: '', label: '',
     }
+
     prompt = ''
     hostLabel = ''
     bindingMessage = ''
@@ -513,12 +514,12 @@ export class AgentSidebarComponent extends BaseComponent {
         super()
         this.agentState = this.coordinator.state
         this.subscribeUntilDestroyed(this.settings.changes$, profiles => {
-            this.connectionProfiles = profiles.map(profile => ({ ...profile, models: [...(profile.models ?? [])] }))
+            this.connectionProfiles = profiles.map(profile => ({ ...profile, models: [...profile.models] }))
             this.modelChoices = this.settings.profile(this.selectedConnectionId)?.models ?? []
             this.apiKey = ''
             const selectedConnectionStillExists = profiles.some(profile => profile.id === this.selectedConnectionId)
             if (!selectedConnectionStillExists && profiles.length && !this.agentState.busy) {
-                void this.loadComposerState(this.agentState.selectedSessionId)
+                this.loadComposerState(this.agentState.selectedSessionId)
             }
         })
         this.subscribeUntilDestroyed(this.app.activeTabChange$, () => this.watchFocusedPane())
