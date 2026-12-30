@@ -53,6 +53,7 @@ class AgentToolbarButtonProvider extends ToolbarButtonProvider {
             useValue: {
                 id: 'tabby-agent',
                 title: 'Agent',
+                icon: '<i class="fas fa-brain"></i>',
                 component: AgentSidebarComponent,
             },
             multi: true,

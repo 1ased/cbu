@@ -1,6 +1,6 @@
 import { Component, ElementRef, ViewChild } from '@angular/core'
 import { interval, Subscription } from 'rxjs'
-import { AppService, BaseComponent, BaseTabComponent, ConfigService, SplitTabComponent, VaultService } from 'tabby-core'
+import { AppService, BaseComponent, BaseTabComponent, ConfigService, PlatformService, SplitTabComponent, VaultService } from 'tabby-core'
 import { BaseTerminalTabComponent } from 'tabby-terminal'
 import { AgentCoordinatorService, AgentCoordinatorState } from './coordinator.service'
 import { isAgentEndpointAllowed } from './endpointPolicy'
@@ -356,6 +356,7 @@ export class AgentSidebarComponent extends BaseComponent {
         public target: AgentTargetService,
         private coordinator: AgentCoordinatorService,
         private config: ConfigService,
+        private platform: PlatformService,
         public vault: VaultService,
     ) {
         super()
@@ -1087,12 +1088,19 @@ export class AgentSidebarComponent extends BaseComponent {
             await this.flushDraft()
         }
         const categories = session.thread ? 'conversation, draft, and activity records' : 'the unsent draft'
-        if (window.confirm(`Permanently delete “${session.title}” and ${categories}? This cannot be undone.`)) {
-            void this.coordinator.deleteSession(session.id).then(() => {
-                const selected = new Set(this.selectedForDeletion)
-                selected.delete(session.id)
-                this.selectedForDeletion = selected
-            })
+        const confirmation = await this.platform.showMessageBox({
+            type: 'warning',
+            message: `Permanently delete “${session.title}” and ${categories}?`,
+            detail: 'This cannot be undone.',
+            buttons: ['Delete session', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1,
+        })
+        if (confirmation.response === 0) {
+            await this.coordinator.deleteSession(session.id)
+            const selected = new Set(this.selectedForDeletion)
+            selected.delete(session.id)
+            this.selectedForDeletion = selected
         }
     }
 
@@ -1109,11 +1117,17 @@ export class AgentSidebarComponent extends BaseComponent {
             await this.flushDraft()
         }
         const names = sessions.map(session => `• ${session.title}`).join('\n')
-        if (window.confirm(`Permanently delete these sessions and their conversation, drafts, and activity records?\n\n${names}\n\nThis cannot be undone.`)) {
-            void (async () => {
-                for (const session of sessions) { await this.coordinator.deleteSession(session.id) }
-                this.selectedForDeletion = new Set()
-            })()
+        const confirmation = await this.platform.showMessageBox({
+            type: 'warning',
+            message: 'Permanently delete these sessions and their conversation, drafts, and activity records?',
+            detail: `${names}\n\nThis cannot be undone.`,
+            buttons: ['Delete selected', 'Cancel'],
+            defaultId: 1,
+            cancelId: 1,
+        })
+        if (confirmation.response === 0) {
+            for (const session of sessions) { await this.coordinator.deleteSession(session.id) }
+            this.selectedForDeletion = new Set()
         }
     }
 

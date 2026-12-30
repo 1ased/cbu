@@ -103,6 +103,27 @@ $tab-border-radius: 4px;
     font-weight: 600;
 }
 
+.agent-sidebar-title {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+}
+
+.agent-sidebar-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid color-mix(in srgb, var(--theme-primary) 35%, transparent);
+    border-radius: 9px;
+    background: linear-gradient(145deg, var(--theme-bg-more-2), color-mix(in srgb, var(--theme-primary) 15%, var(--theme-bg)));
+    color: var(--theme-primary);
+    font-size: 16px;
+}
+
 .agent-sidebar-actions {
     display: flex;
     gap: 4px;

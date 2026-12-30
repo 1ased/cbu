@@ -105,6 +105,7 @@ title-bar(
 
                 div.window-controls-spacer(
                     *ngIf='config.store.appearance.frame == "thin" && (hostApp.platform == Platform.Windows) && (config.store.appearance.tabsLocation == "top")',
+                    [hidden]='sidebar.isOpen && sidebar.side == "right" && sidebar.activePanelId == "tabby-agent"',
                 )
             .content
                 start-page.content-tab.content-tab-active(*ngIf='ready && app.tabs.length == 0')
@@ -124,8 +125,15 @@ title-bar(
             [style.width.px]='sidebarWidth'
         )
             .agent-sidebar-header
-                span {{ panel.title|translate }}
-                .agent-sidebar-actions
+                .agent-sidebar-title([ngbTooltip]='panel.title|translate')
+                    span.agent-sidebar-icon(
+                        *ngIf='panel.icon',
+                        [fastHtmlBind]='panel.icon',
+                        [attr.aria-label]='panel.title|translate',
+                        role='img'
+                    )
+                    span(*ngIf='!panel.icon') {{ panel.title|translate }}
+                .agent-sidebar-actions(*ngIf='panel.id !== "tabby-agent"')
                     button.btn.btn-sm.btn-secondary((click)='toggleSidebarSide()', [ngbTooltip]='"Move sidebar to the other side"|translate')
                         .fas.fa-arrows-left-right
                     button.btn.btn-sm.btn-secondary((click)='sidebar.close()', [ngbTooltip]='"Close"|translate')
